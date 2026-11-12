@@ -190,6 +190,8 @@ empresas continuam sem conseguir entrar (a própria Microsoft recusa o login). P
 
 ## Área da plataforma (gerenciador de empresas e usuários)
 
+> Passo a passo para cadastrar uma empresa: [cadastro-de-empresa.md](cadastro-de-empresa.md).
+
 Inspirada no admin do Karbx, adaptada ao login federado: **não há senha nem MFA para os
 clientes** — quem prova a identidade é a Microsoft. O admin da plataforma só diz QUEM
 pode entrar em QUAL empresa.

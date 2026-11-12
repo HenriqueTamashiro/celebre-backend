@@ -17,6 +17,10 @@ O painel web fica em `../celebre-frontend`.
 
 ---
 
+> **Várias empresas:** o Celebre atende empresas diferentes, cada uma com os próprios dados.
+> Arquitetura em [docs/multiempresa.md](docs/multiempresa.md); passo a passo para
+> cadastrar uma empresa cliente em [docs/cadastro-de-empresa.md](docs/cadastro-de-empresa.md).
+
 ## 2. Como rodar
 
 ```bash
