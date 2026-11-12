@@ -1,0 +1,138 @@
+# Celebre multiempresa (multi-tenant)
+
+Objetivo: qualquer empresa que use Microsoft 365 / Teams pode contratar o Celebre.
+Cada empresa só vê **as próprias pessoas** (diretório) e **os próprios dados** (datas,
+admins, canais, configuração de IA), e é o administrador de TI dela quem autoriza o uso.
+
+## Exemplo concreto
+
+| | Solo (primeira empresa) | Acme (cliente novo) |
+|---|---|---|
+| Tenant Microsoft (`tid`) | `65d77e7e-…` | `aaaa1111-…` |
+| Usuária | — | Joana, `joana@acme.com.br` |
+
+```text
+Joana faz login com a conta Microsoft da Acme
+  → busca "Mar…" no seletor de pessoas → só aparecem pessoas da Acme
+  → vê só as celebrações da Acme
+  → o bot publica só no Teams da Acme
+  → nunca vê nada da Solo (e vice-versa)
+```
+
+## Vocabulário
+
+- **Tenant**: o diretório Microsoft (Entra ID) de uma organização.
+- **`tid`** (tenant ID): claim do token que diz de qual tenant é a conta.
+- **`oid`** (object ID): claim que identifica a pessoa **dentro** do tenant. Só é único
+  junto com o `tid`.
+- **Organization**: a empresa cliente dentro do banco do Celebre (1 por tenant).
+- **Consentimento do administrador** (*admin consent*): o admin de TI da empresa autoriza
+  o app "Celebre" no tenant dele.
+
+## Dois isolamentos diferentes
+
+| O que precisa ficar separado | Quem garante |
+|---|---|
+| Diretório (quem existe na empresa) | **Microsoft** — o token de Joana só vale no tenant da Acme; o Graph, chamado com ele, só enxerga a Acme |
+| Dados do Celebre (datas, admins, canais, IA) | **Celebre** — toda linha tem `organizationId`, e toda consulta filtra por ele |
+
+### Regra de ouro: o `organizationId` vem do token, nunca da requisição
+
+```ts
+// ❌ dado do cliente: Joana trocaria para o id da Solo
+@Get() list(@Query('organizationId') org: string) { ... }
+
+// ✅ dado da autenticação: o JwtAuthGuard confere a assinatura antes
+@Get() list(@CurrentOrganizationId() organizationId: string) { ... }
+```
+
+Toda busca por id também leva a organização: `where: { id, organizationId }`. Sem isso,
+Joana abriria `/datas/<id de uma data da Solo>`. A resposta para id de outra empresa é
+**404** (não 403), para nem confirmar que o id existe.
+
+Fluxo de um valor (Joana listando as datas):
+
+```text
+Token do Celebre { sub: "…", org: "org-acme", roles: ["ADMIN"] }   ← assinado com JWT_SECRET
+  → JwtAuthGuard: confere assinatura e exige o claim "org"
+  → @CurrentOrganizationId() = "org-acme"
+  → CelebrationsService.listAll("org-acme")
+  → prisma.celebration.findMany({ where: { organizationId: "org-acme" } })
+  → Postgres devolve só as linhas da Acme
+```
+
+## A permissão do lado da empresa cliente
+
+1. O registro "Celebre-APP" no Azure passa a aceitar "Contas em qualquer diretório
+   organizacional" (`/organizations`). Contas pessoais ficam de fora: não têm diretório
+   nem administrador para consentir.
+2. O admin de TI do cliente abre o link de consentimento:
+
+   ```text
+   https://login.microsoftonline.com/organizations/v2.0/adminconsent
+     ?client_id=<id do Celebre-APP>
+     &scope=https://graph.microsoft.com/.default
+     &redirect_uri=https://<celebre>/onboarding/retorno
+     &state=<valor aleatório, conferido na volta>
+   ```
+
+3. Ao aceitar, a Microsoft cria no tenant do cliente um **Aplicativo empresarial**
+   (service principal). Quem pode consentir: Administrador Global, Administrador de
+   Aplicativos ou Administrador de Aplicativos de Nuvem.
+4. O que o cliente controla sozinho, no portal dele:
+   - **Atribuição obrigatória = Sim**: só pessoas/grupos escolhidos entram no Celebre;
+   - **revogar / excluir o app**: a empresa inteira perde acesso na hora;
+   - **logs de entrada**: auditoria de quem usou.
+
+## Onboarding de uma empresa nova
+
+```text
+1. Admin de TI clica em "Conectar minha empresa"
+2. → link de consentimento → Aceitar
+3. → /onboarding/retorno?tenant=aaaa1111-…&admin_consent=True&state=…
+4. → o Celebre pede login Microsoft (token com tid = aaaa1111-…)
+5. → cria Organization ACTIVE e torna essa pessoa o primeiro admin (tid + oid)
+6. → esse admin convida o RH pelo painel
+```
+
+⚠️ Os parâmetros do passo 3 são só texto na URL e **não provam nada**. Só o login do
+passo 4 (token assinado pela Microsoft, com `tid` igual ao `tenant` do retorno) ativa a
+organização.
+
+## Pontos do código que hoje assumem uma empresa só
+
+| Onde | Hoje | Muda para |
+|---|---|---|
+| `microsoft-token.verifier.ts` | aceita só `TEAMS_APP_TENANT_ID` | aceita qualquer `tid` com Organization ACTIVE |
+| `microsoft-directory.service.ts` (OBO) | troca o token no tenant fixo | troca no tenant **do usuário** (`tid` do token) |
+| `bot-framework-adapter.service.ts` | bot SingleTenant | bot atende vários tenants (ver etapa 4) |
+| `BOT_ADMIN_AAD_OBJECT_IDS` / `BOOTSTRAP_ADMIN_AAD_OBJECT_IDS` | lista global no `.env` | admins por organização no banco |
+| tabelas | sem dono | `organization_id` em todas |
+
+## Decisões
+
+- **Organização padrão**: a migration cria a organização `00000000-0000-4000-8000-000000000001`
+  ("Organização padrão") e coloca nela todos os dados existentes. Ao subir, se ela ainda
+  não tiver tenant, recebe o `TEAMS_APP_TENANT_ID` do `.env`. Com uma empresa só, o
+  sistema funciona como antes.
+- **E-mail do `app_user` continua único no sistema todo**: o login por senha procura pelo
+  e-mail, e uma pessoa pertence a uma organização. Pode mudar se alguém precisar de
+  acesso a duas empresas.
+- **`aadObjectId` é único por organização** (`@@unique([organizationId, aadObjectId])`),
+  porque o `oid` só é único dentro do tenant.
+- **Configuração de IA por organização**: `ai_settings` passa a ter uma linha por empresa
+  (chave primária = `organization_id`). A `ANTHROPIC_API_KEY` do `.env` continua como
+  reserva para todas.
+- **Bot**: cada mensagem do Teams traz `conversation.tenantId`; o bot acha a organização
+  por ele e recusa tenants não cadastrados.
+- **Agendador**: roda por organização (datas da empresa X só vão para canais da empresa X).
+
+## Roteiro
+
+| Etapa | Conteúdo | Situação |
+|---|---|---|
+| 1 | `Organization` + `organizationId` em tudo, Solo como organização padrão, testes de isolamento | em andamento (branch `dev`) |
+| 2 | Login multitenant: verifier aceita qualquer `tid` cadastrado; OBO no tenant do usuário | pendente |
+| 3 | Onboarding com consentimento do administrador | pendente |
+| 4 | Bot em vários tenants: conferir as regras atuais do Azure Bot Service (a Microsoft restringiu a criação de bots multitenant em 2025) e instalação do app pelo Teams Admin Center de cada cliente | pendente |
+| extra | Row-Level Security no Postgres como segunda barreira | opcional |
