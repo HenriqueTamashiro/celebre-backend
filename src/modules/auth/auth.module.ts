@@ -9,6 +9,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AdminGuard } from './guards/admin.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { PlatformAdminGuard } from './guards/platform-admin.guard';
 
 /**
  * `@Global()` + exports: os guards (e o JwtService que eles usam) ficam disponíveis
@@ -28,7 +29,14 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
     }),
   ],
   controllers: [AuthController, AdminsController],
-  providers: [AuthService, AdminsService, AdminBootstrap, JwtAuthGuard, AdminGuard],
-  exports: [JwtModule, JwtAuthGuard, AdminGuard],
+  providers: [
+    AuthService,
+    AdminsService,
+    AdminBootstrap,
+    JwtAuthGuard,
+    AdminGuard,
+    PlatformAdminGuard,
+  ],
+  exports: [JwtModule, JwtAuthGuard, AdminGuard, PlatformAdminGuard],
 })
 export class AuthModule {}

@@ -34,6 +34,8 @@ describe('AdminsService', () => {
     passwordHash: 'hash',
     aadObjectId: null,
     role: Role.ADMIN,
+    active: true,
+    platformAdmin: false,
     createdAt: new Date(0),
     ...overrides,
   });
@@ -100,6 +102,24 @@ describe('AdminsService', () => {
             aadObjectId: 'aad-maria',
           },
         },
+      });
+    });
+
+    it('convite pendente: o primeiro login liga a conta Microsoft pelo e-mail, só na própria empresa', async () => {
+      findFirst.mockResolvedValue(anAdmin({ id: 'convite-maria', aadObjectId: null }));
+
+      await serviceWith().findForMicrosoftLogin(acme, maria);
+
+      expect(findFirst).toHaveBeenCalledWith({
+        where: {
+          organizationId: ORG_ACME,
+          email: 'maria@empresa.com',
+          aadObjectId: null,
+        },
+      });
+      expect(update).toHaveBeenCalledWith({
+        where: { id: 'convite-maria' },
+        data: { aadObjectId: 'aad-maria' },
       });
     });
 

@@ -55,6 +55,10 @@ model AppUser {
   /// oid da Microsoft: único só dentro da organização (tenant).
   aadObjectId    String?      @map("aad_object_id") @db.VarChar(64)
   role           Role
+  /// Desativado: não entra no painel (o JwtAuthGuard confere a cada requisição).
+  active         Boolean      @default(true)
+  /// Admin da PLATAFORMA (quem opera o Celebre): administra todas as empresas e usuários.
+  platformAdmin  Boolean      @default(false) @map("platform_admin")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   organizationId String       @map("organization_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

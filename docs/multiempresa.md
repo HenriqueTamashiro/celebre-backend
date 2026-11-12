@@ -187,3 +187,27 @@ empresas continuam sem conseguir entrar (a própria Microsoft recusa o login). P
    `app_user` (`organization_id`, `aad_object_id`, `email`, `role = ADMIN`).
 5. O admin de TI do cliente consente o app (o link está na seção "A permissão do lado da
    empresa cliente"); sem isso, a busca de pessoas responde "Falta consentimento".
+
+## Área da plataforma (gerenciador de empresas e usuários)
+
+Inspirada no admin do Karbx, adaptada ao login federado: **não há senha nem MFA para os
+clientes** — quem prova a identidade é a Microsoft. O admin da plataforma só diz QUEM
+pode entrar em QUAL empresa.
+
+| Papel | Quem | O que vê |
+|---|---|---|
+| Admin da empresa (`role = ADMIN`) | RH de cada cliente | Só a própria empresa (datas, canais, IA, administradores) |
+| Admin da plataforma (`platform_admin = true`) | Quem opera o Celebre | Menu "Plataforma": todas as empresas e usuários |
+
+- **Rotas**: `/platform/*` com `@PlatformAdminOnly()` (`JwtAuthGuard` + `PlatformAdminGuard`).
+  Aqui o `organizationId` vem da URL de propósito: o admin da plataforma escolhe a empresa.
+- **Convite**: usuário criado sem ID do objeto fica "Convite pendente". No primeiro login
+  Microsoft, se o `tid` do token for o da empresa e o e-mail (UPN) bater, a conta é
+  vinculada. Seguro porque o UPN só usa domínios verificados DAQUELE tenant.
+- **Desativar/suspender vale na hora**: o `JwtAuthGuard` consulta o banco a cada requisição
+  (usuário ativo, mesma empresa do token, empresa ACTIVE).
+- **Travas**: ninguém desativa/exclui a si mesmo nem suspende/exclui a própria empresa;
+  só pessoas da empresa de quem opera viram admin da plataforma; excluir empresa exige
+  digitar o nome exato.
+- **Migration** `20261113000000_platform_admin`: quem era ADMIN da organização padrão virou
+  admin da plataforma.

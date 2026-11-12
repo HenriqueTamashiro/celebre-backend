@@ -76,6 +76,9 @@ export class AdminsService {
     });
     if (existing) return existing;
 
+    const invited = await this.acceptInvite(organization, person);
+    if (invited) return invited;
+
     // O bootstrap do .env vale só para a empresa do .env, nunca para um tenant qualquer.
     const envTenant = this.config
       .get<string>('TEAMS_APP_TENANT_ID')
@@ -93,6 +96,31 @@ export class AdminsService {
       where: { organizationId: organization.id, aadObjectId: { not: null } },
     });
     return linked === 0 ? this.grant(organization.id, person) : null;
+  }
+
+  /**
+   * Convite pendente: o admin da plataforma cadastrou "joana@acme.com.br" na Acme sem o
+   * ID da Microsoft. No primeiro login dela, o e-mail do token liga a conta ao convite.
+   *
+   * Por que aqui confiar no e-mail é seguro: a organização já foi escolhida pelo `tid`
+   * (assinado pela Microsoft), então o token é do PRÓPRIO tenant da Acme, onde o e-mail
+   * (UPN) só pode usar domínios verificados pela Acme. Uma pessoa de outra empresa não
+   * consegue um token da Acme com esse e-mail. Só vale para convite ainda sem vínculo.
+   */
+  private async acceptInvite(
+    organization: Organization,
+    person: DirectoryUser,
+  ): Promise<AppUser | null> {
+    const email = normalizeEmail(person.email);
+    if (!email) return null;
+    const invite = await this.prisma.appUser.findFirst({
+      where: { organizationId: organization.id, email, aadObjectId: null },
+    });
+    if (!invite) return null;
+    return this.prisma.appUser.update({
+      where: { id: invite.id },
+      data: { aadObjectId: person.id },
+    });
   }
 
   /**

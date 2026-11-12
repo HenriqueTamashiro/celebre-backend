@@ -42,7 +42,7 @@ export class AuthService {
     const passwordMatches = await argon2.verify(hashToCheck, password);
 
     // `!user?.passwordHash`: conta só Microsoft nunca entra por senha, nem com a do dummyHash.
-    if (!user?.passwordHash || !passwordMatches) {
+    if (!user?.passwordHash || !passwordMatches || !user.active) {
       throw new InvalidCredentialsError(INVALID_LOGIN);
     }
     // Empresa suspensa: mesma mensagem genérica, para não revelar que a conta existe.
@@ -73,7 +73,7 @@ export class AuthService {
       name: identity.name,
       email: identity.email,
     });
-    if (!user) {
+    if (!user?.active) {
       this.logger.warn(
         `Login Microsoft: oid ${identity.objectId} sem acesso em "${organization.name}".`,
       );
@@ -96,9 +96,18 @@ export class AuthService {
   async getProfile(userId: string) {
     const user = await this.prisma.appUser.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true, role: true }, // nunca o passwordHash
+      // nunca o passwordHash
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        platformAdmin: true,
+        organization: { select: { name: true } },
+      },
     });
     if (!user) throw new InvalidCredentialsError('Usuário não encontrado.');
-    return user;
+    const { organization, ...profile } = user;
+    return { ...profile, organizationName: organization.name };
   }
 }

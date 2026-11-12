@@ -26,6 +26,8 @@ describe('AuthService', () => {
     passwordHash: null,
     aadObjectId: 'aad-ana',
     role: Role.ADMIN,
+    active: true,
+    platformAdmin: false,
     createdAt: new Date(0),
     ...overrides,
   });

@@ -18,7 +18,15 @@ export interface JwtPayload {
   exp?: number;
 }
 
+/**
+ * O que o JwtAuthGuard coloca em `request.user`: o token + dados lidos do banco agora
+ * (não do token, que pode ter até 1h e estar desatualizado).
+ */
+export interface AuthenticatedUser extends JwtPayload {
+  platformAdmin: boolean;
+}
+
 /** Request depois que o JwtAuthGuard validou o token e preencheu `user`. */
 export interface AuthenticatedRequest extends Request {
-  user: JwtPayload;
+  user: AuthenticatedUser;
 }

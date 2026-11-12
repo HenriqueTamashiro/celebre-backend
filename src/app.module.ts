@@ -9,6 +9,7 @@ import { BotModule } from './modules/bot/bot.module';
 import { CelebrationsModule } from './modules/celebrations/celebrations.module';
 import { ChannelsModule } from './modules/channels/channels.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { PlatformModule } from './modules/platform/platform.module';
 import { TeamsModule } from './modules/teams/teams.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { HomeController } from './shared/home.controller';
@@ -29,6 +30,7 @@ import { SharedModule } from './shared/shared.module';
     SharedModule,
     PrismaModule,
     OrganizationsModule,
+    PlatformModule,
     TeamsModule,
     AuthModule,
     CelebrationsModule,
