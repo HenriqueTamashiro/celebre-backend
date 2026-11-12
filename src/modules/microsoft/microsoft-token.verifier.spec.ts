@@ -15,6 +15,8 @@ import { MicrosoftTokenVerifier } from './microsoft-token.verifier';
 
 const CLIENT_ID = 'c637606d-4217-431e-a9ec-f61e5b17e6ae';
 const TENANT_ID = '65d77e7e-5b27-4d01-b534-ed753ba621fc';
+const OTHER_TENANT = 'aaaa1111-2222-4333-8444-555566667777';
+const PERSONAL_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
 let publicJwk: JWK;
 
 // As chaves vêm da internet em produção; aqui, de um par gerado só para o teste.
@@ -29,9 +31,7 @@ describe('MicrosoftTokenVerifier', () => {
   const config = (values: Record<string, string>) =>
     ({ get: (name: string) => values[name] }) as unknown as ConfigService;
   const verifier = () =>
-    new MicrosoftTokenVerifier(
-      config({ AZURE_AD_CLIENT_ID: CLIENT_ID, TEAMS_APP_TENANT_ID: TENANT_ID }),
-    );
+    new MicrosoftTokenVerifier(config({ AZURE_AD_CLIENT_ID: CLIENT_ID }));
 
   function tokenWith(
     claims: Record<string, unknown> = {},
@@ -83,8 +83,37 @@ describe('MicrosoftTokenVerifier', () => {
     });
   });
 
+  it('aceita conta corporativa de outra empresa (quem decide o acesso é a tabela organization)', async () => {
+    const token = await tokenWith(
+      { tid: OTHER_TENANT },
+      { issuer: `https://login.microsoftonline.com/${OTHER_TENANT}/v2.0` },
+    );
+
+    await expect(verifier().verify(token)).resolves.toMatchObject({
+      tenantId: OTHER_TENANT,
+    });
+  });
+
+  it('recusa conta pessoal (Outlook/Hotmail) com mensagem própria', async () => {
+    const token = await tokenWith(
+      { tid: PERSONAL_TENANT },
+      { issuer: `https://login.microsoftonline.com/${PERSONAL_TENANT}/v2.0` },
+    );
+
+    await expect(verifier().verify(token)).rejects.toThrow('contas pessoais');
+  });
+
   it.each<[string, Record<string, unknown>, Parameters<typeof tokenWith>[1]]>([
-    ['de outro tenant', { tid: 'outro-tenant' }, {}],
+    // tid de uma empresa, mas emitido "em nome" de outra: não bate, recusa.
+    ['com tid diferente do emissor', { tid: OTHER_TENANT }, {}],
+    [
+      'com tid que não é GUID',
+      { tid: 'outro-tenant' },
+      {
+        issuer: 'https://login.microsoftonline.com/outro-tenant/v2.0',
+      },
+    ],
+    ['sem tid', { tid: undefined }, {}],
     ['sem a permissão', { scp: 'User.Read' }, {}],
     ['sem o id da pessoa', { oid: undefined }, {}],
     ['para outro app', {}, { audience: 'outro-app' }],

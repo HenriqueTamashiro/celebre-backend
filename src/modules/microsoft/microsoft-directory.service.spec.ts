@@ -6,6 +6,9 @@ import { MicrosoftDirectory } from './microsoft-directory.service';
 import type { MicrosoftTokenVerifier } from './microsoft-token.verifier';
 
 describe('MicrosoftDirectory', () => {
+  const ACME_TENANT = 'aaaa1111-2222-4333-8444-555566667777';
+  /** O admin logado no Celebre: Ana, da Acme. */
+  const ana = { aadObjectId: 'aad-ana', organization: { tenantId: ACME_TENANT } };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status });
   const graphUser = {
@@ -21,7 +24,7 @@ describe('MicrosoftDirectory', () => {
 
   beforeEach(() => {
     fetchMock = jest.spyOn(global, 'fetch');
-    findUnique = jest.fn().mockResolvedValue({ aadObjectId: 'aad-ana' });
+    findUnique = jest.fn().mockResolvedValue(ana);
     directory = new MicrosoftDirectory(
       {
         get: () => 'valor',
@@ -29,7 +32,9 @@ describe('MicrosoftDirectory', () => {
       } as unknown as ConfigService,
       { appUser: { findUnique } } as unknown as PrismaService,
       {
-        verify: jest.fn().mockResolvedValue({ objectId: 'aad-ana' }),
+        verify: jest
+          .fn()
+          .mockResolvedValue({ objectId: 'aad-ana', tenantId: ACME_TENANT }),
       } as unknown as MicrosoftTokenVerifier,
     );
   });
@@ -45,7 +50,14 @@ describe('MicrosoftDirectory', () => {
       { id: 'aad-maria', name: 'Maria Silva', email: 'maria@empresa.com' },
     ]);
 
-    const [, exchange] = fetchMock.mock.calls[0] as [string, { body: URLSearchParams }];
+    const [exchangeUrl, exchange] = fetchMock.mock.calls[0] as [
+      string,
+      { body: URLSearchParams },
+    ];
+    // A troca acontece no tenant da empresa da Ana: o Graph só enxerga a Acme.
+    expect(exchangeUrl).toBe(
+      `https://login.microsoftonline.com/${ACME_TENANT}/oauth2/v2.0/token`,
+    );
     expect(exchange.body.get('requested_token_use')).toBe('on_behalf_of');
     expect(exchange.body.get('assertion')).toBe('token-ms');
 
@@ -88,8 +100,17 @@ describe('MicrosoftDirectory', () => {
     );
   });
 
+  it('recusa token Microsoft de outra empresa, mesmo com o mesmo oid', async () => {
+    findUnique.mockResolvedValue({ ...ana, organization: { tenantId: 'outro-tenant' } });
+
+    await expect(directory.search('user-1', 'token-ms', 'Maria')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('recusa token Microsoft de outra pessoa', async () => {
-    findUnique.mockResolvedValue({ aadObjectId: 'aad-outra' });
+    findUnique.mockResolvedValue({ ...ana, aadObjectId: 'aad-outra' });
 
     await expect(directory.search('user-1', 'token-ms', 'Maria')).rejects.toBeInstanceOf(
       ForbiddenException,

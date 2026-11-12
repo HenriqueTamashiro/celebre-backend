@@ -8,6 +8,18 @@ import {
 
 const REQUIRED_SCOPE = 'access_as_user';
 
+/**
+ * Chaves públicas da Microsoft válidas para QUALQUER empresa (tenant). São as mesmas que
+ * cada tenant publica em /{tenant}/discovery/v2.0/keys.
+ */
+const COMMON_KEYS_URL = 'https://login.microsoftonline.com/common/discovery/v2.0/keys';
+
+/** Tenant fixo das contas pessoais (Outlook, Hotmail): não têm empresa, então ficam de fora. */
+const PERSONAL_ACCOUNTS_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
+
+/** "65d77e7e-5b27-4d01-b534-ed753ba621fc" — o tid é sempre um GUID. */
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Quem é a pessoa, segundo um token assinado pela Microsoft. Ex.: { objectId: "6f1e...", ... } */
 export interface MicrosoftIdentity {
   /** `tid`: de qual empresa (tenant) é a conta. Escolhe a Organization no login. */
@@ -28,22 +40,21 @@ interface MicrosoftClaims extends JWTPayload {
 
 /**
  * Valida o token que o painel recebeu da Microsoft. Só depois disso os dados dele são
- * confiáveis: assinatura (chaves públicas da Microsoft), emissor, destino (`aud` = este
- * app), validade, tenant da empresa e permissão `access_as_user`.
+ * confiáveis: assinatura (chaves públicas da Microsoft), destino (`aud` = este app),
+ * validade, emissor coerente com o tenant e permissão `access_as_user`.
+ *
+ * Aceita conta corporativa de QUALQUER empresa: decidir se a empresa usa o Celebre é
+ * papel do AuthService (tabela organization), não deste verificador.
  */
 @Injectable()
 export class MicrosoftTokenVerifier {
   private readonly clientId: string;
-  private readonly tenantId: string;
   private readonly keys?: ReturnType<typeof createRemoteJWKSet>;
 
   constructor(config: ConfigService) {
     this.clientId = config.get<string>('AZURE_AD_CLIENT_ID') ?? '';
-    this.tenantId = config.get<string>('TEAMS_APP_TENANT_ID') ?? '';
-    if (this.clientId && this.tenantId) {
-      this.keys = createRemoteJWKSet(
-        new URL(`https://login.microsoftonline.com/${this.tenantId}/discovery/v2.0/keys`),
-      );
+    if (this.clientId) {
+      this.keys = createRemoteJWKSet(new URL(COMMON_KEYS_URL));
     }
   }
 
@@ -56,28 +67,47 @@ export class MicrosoftTokenVerifier {
     try {
       ({ payload: claims } = await jwtVerify<MicrosoftClaims>(token, this.keys, {
         algorithms: ['RS256'],
-        // v1 e v2 dependem de "accessTokenAcceptedVersion" no registro do app.
-        issuer: [
-          `https://login.microsoftonline.com/${this.tenantId}/v2.0`,
-          `https://sts.windows.net/${this.tenantId}/`,
-        ],
         audience: [this.clientId, `api://${this.clientId}`],
+        // Sem `issuer` aqui: ele depende do tid de cada token e é conferido logo abaixo.
       }));
     } catch {
       throw new InvalidCredentialsError('Token da Microsoft inválido ou expirado.');
     }
 
     const hasScope = (claims.scp ?? '').split(' ').includes(REQUIRED_SCOPE);
-    if (claims.tid !== this.tenantId || !hasScope || !claims.oid) {
+    if (!issuedForOwnTenant(claims) || !hasScope || !claims.oid) {
       throw new InvalidCredentialsError('Token da Microsoft inválido ou expirado.');
+    }
+    if (claims.tid!.toLowerCase() === PERSONAL_ACCOUNTS_TENANT) {
+      throw new InvalidCredentialsError(
+        'Use a conta Microsoft da sua empresa: contas pessoais não têm acesso ao Celebre.',
+      );
     }
 
     const email = claims.preferred_username ?? claims.upn ?? '';
     return {
-      tenantId: claims.tid,
+      tenantId: claims.tid!.toLowerCase(),
       objectId: claims.oid,
       name: claims.name ?? email,
       email,
     };
   }
+}
+
+/**
+ * Com chaves comuns a todas as empresas, a assinatura sozinha não prova de qual empresa
+ * o token é. A Microsoft emite cada token com `iss` contendo o MESMO tid, então:
+ *
+ *   tid = "aaaa1111-…"  e  iss = "https://login.microsoftonline.com/aaaa1111-…/v2.0"  → ok
+ *   tid = "aaaa1111-…"  e  iss = "https://login.microsoftonline.com/65d77e7e-…/v2.0"  → recusa
+ *
+ * v1 (`sts.windows.net`) e v2 dependem de "accessTokenAcceptedVersion" no registro do app.
+ */
+function issuedForOwnTenant(claims: MicrosoftClaims): boolean {
+  const tid = claims.tid;
+  if (!tid || !GUID.test(tid)) return false;
+  return (
+    claims.iss === `https://login.microsoftonline.com/${tid}/v2.0` ||
+    claims.iss === `https://sts.windows.net/${tid}/`
+  );
 }

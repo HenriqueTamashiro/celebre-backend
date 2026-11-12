@@ -142,18 +142,27 @@ export class MicrosoftDirectory {
       throw new InvalidInputError('Entre com a conta Microsoft para buscar pessoas.');
     }
 
-    // O token Microsoft vem do cliente: precisa ser da MESMA pessoa do JWT do Celebre.
+    // O token Microsoft vem do cliente: precisa ser da MESMA pessoa e da MESMA empresa
+    // do JWT do Celebre. `include` traz junto a organização do usuário (um JOIN).
     const identity = await this.verifier.verify(microsoftToken);
-    const user = await this.prisma.appUser.findUnique({ where: { id: userId } });
-    if (user?.aadObjectId !== identity.objectId) {
+    const user = await this.prisma.appUser.findUnique({
+      where: { id: userId },
+      include: { organization: true },
+    });
+    if (
+      !user?.organization.tenantId ||
+      user.aadObjectId !== identity.objectId ||
+      user.organization.tenantId !== identity.tenantId
+    ) {
       throw new ForbiddenException('O token Microsoft não pertence a este usuário.');
     }
 
-    return this.exchangeOnBehalfOf(microsoftToken);
+    // A troca acontece no tenant DA EMPRESA do usuário: o token do Graph que volta só
+    // enxerga o diretório dela. Joana (Acme) nunca recebe um token que leia a Solo.
+    return this.exchangeOnBehalfOf(microsoftToken, user.organization.tenantId);
   }
 
-  private async exchangeOnBehalfOf(assertion: string): Promise<string> {
-    const tenantId = this.config.getOrThrow<string>('TEAMS_APP_TENANT_ID');
+  private async exchangeOnBehalfOf(assertion: string, tenantId: string): Promise<string> {
     const response = await this.fetchMicrosoft(
       `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,
       {

@@ -13,6 +13,8 @@ import { normalizeEmail } from './normalize-email';
 const INVALID_LOGIN = 'E-mail ou senha inválidos.';
 const NO_ACCESS =
   'Sua conta Microsoft não tem acesso ao Celebre. Peça a um administrador.';
+const NO_ORGANIZATION =
+  'Sua empresa ainda não usa o Celebre. Peça ao administrador de TI para conectá-la.';
 
 @Injectable()
 export class AuthService {
@@ -58,7 +60,7 @@ export class AuthService {
   async loginWithMicrosoft(microsoftToken: string): Promise<string> {
     const identity = await this.microsoftTokens.verify(microsoftToken);
     const organization = await this.organizations.findActiveByTenant(identity.tenantId);
-    if (!organization) throw new InvalidCredentialsError(NO_ACCESS);
+    if (!organization) throw new InvalidCredentialsError(NO_ORGANIZATION);
 
     const user = await this.admins.findForMicrosoftLogin(organization, {
       id: identity.objectId,

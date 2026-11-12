@@ -132,7 +132,7 @@ organização.
 | Etapa | Conteúdo | Situação |
 |---|---|---|
 | 1 | `Organization` + `organizationId` em tudo, Solo como organização padrão, testes de isolamento | ✅ feita (branch `dev`) |
-| 2 | Login multitenant: verifier aceita qualquer `tid` cadastrado; OBO no tenant do usuário | pendente |
+| 2 | Login multitenant: verifier aceita qualquer `tid` cadastrado; OBO no tenant do usuário | ✅ código feito (branch `dev`); falta o Azure, ver abaixo |
 | 3 | Onboarding com consentimento do administrador | pendente |
 | 4 | Bot em vários tenants: conferir as regras atuais do Azure Bot Service (a Microsoft restringiu a criação de bots multitenant em 2025) e instalação do app pelo Teams Admin Center de cada cliente | pendente |
 | extra | Row-Level Security no Postgres como segunda barreira | opcional |
@@ -153,3 +153,37 @@ organização.
   uma não impede as outras.
 - **Ainda igual (etapas 2–4)**: o login Microsoft e a busca no diretório continuam
   aceitando só o tenant do `.env`, e `BOT_ADMIN_AAD_OBJECT_IDS` continua global.
+
+## Etapa 2 — login de outras empresas
+
+### O que mudou no código
+
+- **`MicrosoftTokenVerifier`**: usa as chaves públicas comuns da Microsoft
+  (`/common/discovery/v2.0/keys`) e não exige mais o tenant do `.env`. Para não aceitar
+  qualquer coisa assinada pela Microsoft, confere:
+  - `aud` = este app (o token foi emitido PARA o Celebre);
+  - `iss` contém o MESMO `tid` do token (`…/{tid}/v2.0` ou `sts.windows.net/{tid}/`);
+  - `tid` é um GUID e não é o tenant das contas pessoais (`9188040d-…`);
+  - permissão `access_as_user` e `oid` presentes.
+- **`AuthService.loginWithMicrosoft`**: `tid` sem Organization ACTIVE → "Sua empresa ainda
+  não usa o Celebre". Com organização, a pessoa ainda precisa estar em `app_user` dela.
+- **`MicrosoftDirectory` (busca de pessoas)**: o token Microsoft precisa ser da mesma
+  pessoa (`oid`) **e** da mesma empresa (`tid` = tenant da organização do usuário). A troca
+  on-behalf-of usa `login.microsoftonline.com/{tenant da organização}`, então o token do
+  Graph que volta só enxerga o diretório daquela empresa.
+
+### O que falta fazer no Azure (manual)
+
+Enquanto o registro "Celebre-APP" for **locatário único**, nada muda para a Solo, e outras
+empresas continuam sem conseguir entrar (a própria Microsoft recusa o login). Para abrir:
+
+1. Portal do Azure → **Registros de aplicativo** → Celebre-APP → **Autenticação** →
+   "Tipos de conta com suporte" → **Contas em qualquer diretório organizacional
+   (Qualquer locatário do Microsoft Entra ID – Multilocatário)**.
+2. **Expor uma API**: o URI precisa ser `api://<client id>` (ou um domínio verificado).
+3. No painel (`celebre-frontend/.env`): `VITE_AZURE_AD_TENANT_ID=organizations`.
+4. Cadastrar a empresa cliente na tabela `organization` (até a etapa 3, à mão:
+   `name`, `tenant_id` em minúsculas, `status = ACTIVE`) e o primeiro admin dela em
+   `app_user` (`organization_id`, `aad_object_id`, `email`, `role = ADMIN`).
+5. O admin de TI do cliente consente o app (o link está na seção "A permissão do lado da
+   empresa cliente"); sem isso, a busca de pessoas responde "Falta consentimento".
