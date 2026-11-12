@@ -16,6 +16,10 @@ const MAX_RESULTS = '10';
 /** Máximo que o Graph devolve numa página de /users. */
 const MAX_PEOPLE = 999;
 const EMAIL_LOOKUP_CONCURRENCY = 5;
+/** Limite de pedidos num POST /$batch do Graph. */
+export const MAX_PHOTOS_PER_REQUEST = 20;
+/** Os ids vão na URL do Graph: só aceitamos GUIDs, nada de "/" ou "?" vindo do cliente. */
+const OBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** AADSTS65001: falta consentimento para a permissão do Graph. */
 const CONSENT_MISSING = 'AADSTS65001';
 
@@ -114,6 +118,67 @@ export class MicrosoftDirectory {
       people: body.value.filter(isPerson).map(toDirectoryUser),
       truncated: Boolean(body['@odata.nextLink']),
     };
+  }
+
+  /**
+   * Fotos pequenas (48x48) de várias pessoas numa ida só ao Graph, com o $batch:
+   *
+   *   POST /$batch { requests: [{ id: "0", method: "GET", url: "/users/6f1e…/photos/48x48/$value" }, …] }
+   *   → { responses: [{ id: "0", status: 200, headers: { Content-Type: "image/jpeg" }, body: "<base64>" }] }
+   *
+   * Dentro do $batch, a imagem já volta em base64; aqui ela vira um "data URL", que o
+   * <img src> do painel mostra direto. Pessoa sem foto (404) → null: o painel mostra as iniciais.
+   *
+   * @param ids vêm do cliente: só GUIDs, sem repetição, no máximo 20
+   */
+  async photos(
+    userId: string,
+    microsoftToken: string | undefined,
+    ids: string[],
+  ): Promise<Record<string, string | null>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0 || unique.length > MAX_PHOTOS_PER_REQUEST) {
+      throw new InvalidInputError(`Peça de 1 a ${MAX_PHOTOS_PER_REQUEST} fotos por vez.`);
+    }
+    if (!unique.every((id) => OBJECT_ID.test(id))) {
+      throw new InvalidInputError('Id de pessoa inválido.');
+    }
+
+    const graphToken = await this.graphTokenFor(userId, microsoftToken);
+    const response = await this.fetchMicrosoft(`${GRAPH_URL}/$batch`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${graphToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        requests: unique.map((id, index) => ({
+          id: String(index),
+          method: 'GET',
+          url: `/users/${id}/photos/48x48/$value`,
+        })),
+      }),
+    });
+    if (!response.ok) throw this.unavailable(`fotos: HTTP ${response.status}`);
+
+    const { responses } = (await response.json()) as { responses: GraphBatchResponse[] };
+    // Começa com todos null; preenche só quem tem foto.
+    const photos: Record<string, string | null> = Object.fromEntries(
+      unique.map((id) => [id, null]),
+    );
+    for (const item of responses) {
+      const id = unique[Number(item.id)];
+      const type = item.headers?.['Content-Type'] ?? '';
+      if (
+        id &&
+        item.status === 200 &&
+        type.startsWith('image/') &&
+        typeof item.body === 'string'
+      ) {
+        photos[id] = `data:${type};base64,${item.body}`;
+      }
+    }
+    return photos;
   }
 
   async getUser(
@@ -270,6 +335,13 @@ function isPerson(user: GraphUser): boolean {
     !email.includes('#EXT#') &&
     !(user.userPrincipalName ?? '').includes('#EXT#')
   );
+}
+
+interface GraphBatchResponse {
+  id: string;
+  status: number;
+  headers?: Record<string, string>;
+  body?: unknown;
 }
 
 function toDirectoryUser(user: GraphUser): DirectoryUser {

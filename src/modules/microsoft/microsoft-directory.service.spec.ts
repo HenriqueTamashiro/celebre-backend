@@ -41,6 +41,61 @@ describe('MicrosoftDirectory', () => {
 
   afterEach(() => fetchMock.mockRestore());
 
+  describe('fotos', () => {
+    const MARIA = '11111111-1111-4111-8111-111111111111';
+    const JOAO = '22222222-2222-4222-8222-222222222222';
+
+    it('busca várias fotos num $batch e devolve data URLs (null para quem não tem)', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ access_token: 'token-graph' }))
+        .mockResolvedValueOnce(
+          json({
+            responses: [
+              {
+                id: '0',
+                status: 200,
+                headers: { 'Content-Type': 'image/jpeg' },
+                body: 'AAAA',
+              },
+              { id: '1', status: 404, headers: {}, body: { error: {} } },
+            ],
+          }),
+        );
+
+      await expect(
+        directory.photos('user-1', 'token-ms', [MARIA, JOAO, MARIA]),
+      ).resolves.toEqual({
+        [MARIA]: 'data:image/jpeg;base64,AAAA',
+        [JOAO]: null,
+      });
+
+      const [url, init] = fetchMock.mock.calls[1] as [string, { body: string }];
+      expect(url).toBe('https://graph.microsoft.com/v1.0/$batch');
+      const { requests } = JSON.parse(init.body) as { requests: { url: string }[] };
+      expect(requests.map((request) => request.url)).toEqual([
+        `/users/${MARIA}/photos/48x48/$value`,
+        `/users/${JOAO}/photos/48x48/$value`,
+      ]);
+    });
+
+    it.each([
+      ['id que não é GUID (tentativa de mudar a URL do Graph)', ['../me/messages']],
+      ['nenhum id', []],
+      [
+        'mais de 20 ids',
+        Array.from(
+          { length: 21 },
+          (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`,
+        ),
+      ],
+    ])('recusa %s sem chamar a Microsoft', async (_label, ids) => {
+      await expect(directory.photos('user-1', 'token-ms', ids)).rejects.toBeInstanceOf(
+        InvalidInputError,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('lista da organização', () => {
     const guest = {
       id: 'aad-convidado',
