@@ -62,6 +62,7 @@ export class CelebrationImporter {
   ) {}
 
   async import(
+    organizationId: string,
     userId: string,
     microsoftToken: string | undefined,
     rows: ImportRowDto[],
@@ -69,7 +70,7 @@ export class CelebrationImporter {
   ): Promise<ImportResult> {
     const results: ImportRowResult[] = [];
     const toCreate: ValidRow[] = [];
-    const seen = await this.existingKeys();
+    const seen = await this.existingKeys(organizationId);
 
     for (const row of rows) {
       const parsed = parseRow(row);
@@ -101,13 +102,15 @@ export class CelebrationImporter {
     }
 
     await this.prisma.celebration.createMany({
-      data: toCreate.map(({ details }) => toRow(details)),
+      data: toCreate.map(({ details }) => ({ ...toRow(details), organizationId })),
     });
     return { ...summary, imported: true, created: toCreate.length };
   }
 
-  private async existingKeys(): Promise<Set<string>> {
+  /** Repetida = já existe NESTA organização (outra empresa pode ter uma "Maria Silva" em 15/03). */
+  private async existingKeys(organizationId: string): Promise<Set<string>> {
     const existing = await this.prisma.celebration.findMany({
+      where: { organizationId },
       select: { type: true, personName: true, title: true, day: true, month: true },
     });
     return new Set(existing.map(duplicateKeyOf));

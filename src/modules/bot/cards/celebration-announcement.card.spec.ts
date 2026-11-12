@@ -1,10 +1,10 @@
-import { aCelebration } from '../../../test-support/fixtures';
+import { aCelebration, ORG_SOLO } from '../../../test-support/fixtures';
 import { CelebrationType } from '../../celebrations/domain/celebration-type';
 import type { GreetingRequest } from '../../greetings/greeting-writer';
 import { CelebrationAnnouncementCard } from './celebration-announcement.card';
 
 describe('CelebrationAnnouncementCard', () => {
-  const write = jest.fn<Promise<string | null>, [GreetingRequest]>();
+  const write = jest.fn<Promise<string | null>, [string, GreetingRequest]>();
   const factory = new CelebrationAnnouncementCard({ write });
 
   beforeEach(() => write.mockReset().mockResolvedValue(null));
@@ -86,6 +86,12 @@ describe('CelebrationAnnouncementCard', () => {
     expect(await render(founding, { year: 2026, month: 8, day: 1 })).toContain(
       '**16 anos** de Fundação da empresa',
     );
+  });
+
+  it('pede a frase com a configuração de IA da organização da celebração', async () => {
+    await render(aCelebration({ organizationId: ORG_SOLO }));
+
+    expect(write).toHaveBeenCalledWith(ORG_SOLO, expect.anything());
   });
 
   it('usa a frase da IA e coloca a menção real no lugar do marcador', async () => {

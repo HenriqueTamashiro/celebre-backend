@@ -10,6 +10,8 @@ const REQUIRED_SCOPE = 'access_as_user';
 
 /** Quem é a pessoa, segundo um token assinado pela Microsoft. Ex.: { objectId: "6f1e...", ... } */
 export interface MicrosoftIdentity {
+  /** `tid`: de qual empresa (tenant) é a conta. Escolhe a Organization no login. */
+  tenantId: string;
   objectId: string;
   name: string;
   email: string;
@@ -71,6 +73,11 @@ export class MicrosoftTokenVerifier {
     }
 
     const email = claims.preferred_username ?? claims.upn ?? '';
-    return { objectId: claims.oid, name: claims.name ?? email, email };
+    return {
+      tenantId: claims.tid,
+      objectId: claims.oid,
+      name: claims.name ?? email,
+      email,
+    };
   }
 }

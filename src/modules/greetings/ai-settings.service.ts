@@ -12,9 +12,6 @@ import {
 } from './greeting-writer';
 import { keyHint, SecretBox } from './secret-box';
 
-/** A linha única da tabela ai_settings. */
-const SETTINGS_ID = 1;
-
 /** O que o GreetingWriter precisa para chamar a IA. Tem a chave em texto: nunca sai do servidor. */
 export interface AiRuntimeConfig {
   enabled: boolean;
@@ -54,7 +51,8 @@ interface ResolvedKey {
 }
 
 /**
- * Configuração da IA dos parabéns, editada pelos admins no painel.
+ * Configuração da IA dos parabéns, editada pelos admins no painel. Uma linha por
+ * organização (chave primária = organizationId): a empresa A não vê a chave da B.
  *
  * Sem linha no banco, vale o padrão: IA ligada, Haiku, tons padrão e a ANTHROPIC_API_KEY
  * do .env. Quem já usava só o .env continua funcionando sem mexer em nada.
@@ -69,8 +67,8 @@ export class AiSettingsService {
     private readonly config: ConfigService,
   ) {}
 
-  async view(): Promise<AiSettingsView> {
-    const row = await this.prisma.aiSettings.findUnique({ where: { id: SETTINGS_ID } });
+  async view(organizationId: string): Promise<AiSettingsView> {
+    const row = await this.prisma.aiSettings.findUnique({ where: { organizationId } });
     const { source, hint, problem } = this.resolveKey(row);
     return {
       enabled: row?.enabled ?? true,
@@ -94,14 +92,17 @@ export class AiSettingsService {
     };
   }
 
-  async update(dto: UpdateAiSettingsDto): Promise<AiSettingsView> {
+  async update(
+    organizationId: string,
+    dto: UpdateAiSettingsDto,
+  ): Promise<AiSettingsView> {
     if (dto.apiKey && dto.removeApiKey) {
       throw new InvalidInputError(
         'Envie uma nova API key ou peça para remover, não os dois.',
       );
     }
 
-    const data: Prisma.AiSettingsUpdateInput = { updatedAt: new Date() };
+    const data: Prisma.AiSettingsUncheckedUpdateInput = { updatedAt: new Date() };
     if (dto.enabled !== undefined) data.enabled = dto.enabled;
     if (dto.model !== undefined) data.model = dto.model;
     if (dto.length !== undefined) data.length = dto.length;
@@ -129,18 +130,13 @@ export class AiSettingsService {
       });
     }
 
-    // upsert: cria a linha na primeira gravação. `create` reaproveita os mesmos campos.
-    await this.prisma.aiSettings.upsert({
-      where: { id: SETTINGS_ID },
-      create: { id: SETTINGS_ID, ...(data as Prisma.AiSettingsCreateInput) },
-      update: data,
-    });
-    return this.view();
+    await this.upsert(organizationId, data);
+    return this.view(organizationId);
   }
 
   /** Lido a cada anúncio: uma mudança no painel vale na hora, sem reiniciar o servidor. */
-  async runtime(): Promise<AiRuntimeConfig> {
-    const row = await this.prisma.aiSettings.findUnique({ where: { id: SETTINGS_ID } });
+  async runtime(organizationId: string): Promise<AiRuntimeConfig> {
+    const row = await this.prisma.aiSettings.findUnique({ where: { organizationId } });
     return {
       enabled: row?.enabled ?? true,
       model: row?.model ?? DEFAULT_AI_MODEL,
@@ -152,21 +148,38 @@ export class AiSettingsService {
   }
 
   /** Guarda o resultado da última chamada para o painel mostrar se a IA está funcionando. */
-  async recordSuccess(): Promise<void> {
-    await this.record({ lastSuccessAt: new Date() });
+  async recordSuccess(organizationId: string): Promise<void> {
+    await this.record(organizationId, { lastSuccessAt: new Date() });
   }
 
-  async recordFailure(reason: string): Promise<void> {
-    await this.record({ lastErrorAt: new Date(), lastError: reason.slice(0, 500) });
+  async recordFailure(organizationId: string, reason: string): Promise<void> {
+    await this.record(organizationId, {
+      lastErrorAt: new Date(),
+      lastError: reason.slice(0, 500),
+    });
   }
 
-  private async record(data: Prisma.AiSettingsUpdateInput): Promise<void> {
+  /**
+   * upsert: cria a linha da organização na primeira gravação.
+   * `create` reaproveita os mesmos campos do `update`, mais a organização.
+   */
+  private async upsert(
+    organizationId: string,
+    data: Prisma.AiSettingsUncheckedUpdateInput,
+  ): Promise<void> {
+    await this.prisma.aiSettings.upsert({
+      where: { organizationId },
+      create: { ...(data as Prisma.AiSettingsUncheckedCreateInput), organizationId },
+      update: data,
+    });
+  }
+
+  private async record(
+    organizationId: string,
+    data: Prisma.AiSettingsUncheckedUpdateInput,
+  ): Promise<void> {
     try {
-      await this.prisma.aiSettings.upsert({
-        where: { id: SETTINGS_ID },
-        create: { id: SETTINGS_ID, ...(data as Prisma.AiSettingsCreateInput) },
-        update: data,
-      });
+      await this.upsert(organizationId, data);
     } catch (error) {
       // Só um registro de diagnóstico: não pode atrapalhar o anúncio.
       this.logger.warn(`Não foi possível registrar o status da IA: ${String(error)}`);

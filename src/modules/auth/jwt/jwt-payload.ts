@@ -3,13 +3,16 @@ import type { Role } from '@prisma/client';
 
 /**
  * Conteúdo do token emitido no login. Ex.:
- * { "sub": "3f2a...", "roles": ["ADMIN"], "iat": 1760000000, "exp": 1760003600 }
+ * { "sub": "3f2a...", "org": "00000000-...-0001", "roles": ["ADMIN"], "iat": 1760000000, "exp": 1760003600 }
  *
  * `sub` ("subject") é o id do usuário. Como o token é ASSINADO com JWT_SECRET,
- * o cliente não consegue trocá-lo — por isso ele é uma fonte confiável de "quem é você".
+ * o cliente não consegue trocá-lo — por isso ele é uma fonte confiável de "quem é você"
+ * e de "de qual empresa você é" (`org`).
  */
 export interface JwtPayload {
   sub: string;
+  /** id da Organization do usuário. Todo dado lido ou gravado é filtrado por ele. */
+  org: string;
   roles: Role[];
   iat?: number;
   exp?: number;

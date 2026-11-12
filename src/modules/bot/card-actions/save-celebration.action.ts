@@ -4,6 +4,7 @@ import { CelebrationsService } from '../../celebrations/celebrations.service';
 import { CardAction } from '../cards/card-actions';
 import { summaryOf } from '../cards/celebration-labels';
 import type { SubmitData } from '../turn/submit-data';
+import { organizationIdOf } from '../turn/turn-organization';
 import type { CardActionHandler } from './card-action-handler';
 import { CelebrationFormReader } from './celebration-form.reader';
 
@@ -19,7 +20,10 @@ export class SaveCelebrationAction implements CardActionHandler {
   ) {}
 
   async handle(context: TurnContext, data: SubmitData): Promise<void> {
-    const saved = await this.celebrations.create(this.formReader.read(data));
+    const saved = await this.celebrations.create(
+      organizationIdOf(context),
+      this.formReader.read(data),
+    );
     await context.sendActivity(`✅ Data cadastrada: ${summaryOf(saved)}`);
   }
 }

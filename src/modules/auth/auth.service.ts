@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import type { AppUser } from '@prisma/client';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvalidCredentialsError } from '../../shared/errors/domain-errors';
 import { MicrosoftTokenVerifier } from '../microsoft/microsoft-token.verifier';
@@ -23,6 +24,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly microsoftTokens: MicrosoftTokenVerifier,
     private readonly admins: AdminsService,
+    private readonly organizations: OrganizationsService,
   ) {}
 
   /**
@@ -40,17 +42,25 @@ export class AuthService {
     if (!user?.passwordHash || !passwordMatches) {
       throw new InvalidCredentialsError(INVALID_LOGIN);
     }
+    // Empresa suspensa: mesma mensagem genérica, para não revelar que a conta existe.
+    if (!(await this.organizations.isActive(user.organizationId))) {
+      throw new InvalidCredentialsError(INVALID_LOGIN);
+    }
 
     return this.issueToken(user);
   }
 
   /**
    * @param microsoftToken vem do cliente: só é usado depois de validado.
-   * A Microsoft diz QUEM é a pessoa; a tabela app_user diz SE ela pode entrar.
+   * A Microsoft diz QUEM é a pessoa e DE QUAL EMPRESA (tid); a tabela organization diz
+   * se a empresa usa o Celebre, e a app_user diz SE a pessoa pode entrar.
    */
   async loginWithMicrosoft(microsoftToken: string): Promise<string> {
     const identity = await this.microsoftTokens.verify(microsoftToken);
-    const user = await this.admins.findForMicrosoftLogin({
+    const organization = await this.organizations.findActiveByTenant(identity.tenantId);
+    if (!organization) throw new InvalidCredentialsError(NO_ACCESS);
+
+    const user = await this.admins.findForMicrosoftLogin(organization, {
       id: identity.objectId,
       name: identity.name,
       email: identity.email,
@@ -61,7 +71,11 @@ export class AuthService {
   }
 
   private issueToken(user: AppUser): Promise<string> {
-    const payload: JwtPayload = { sub: user.id, roles: [user.role] };
+    const payload: JwtPayload = {
+      sub: user.id,
+      org: user.organizationId,
+      roles: [user.role],
+    };
     return this.jwtService.signAsync(payload);
   }
 

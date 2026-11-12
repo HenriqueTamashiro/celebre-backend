@@ -12,6 +12,30 @@ enum Role {
   ADMIN
 }
 
+/// PENDING: consentiu mas ainda não confirmou o login; SUSPENDED: sem acesso.
+enum OrganizationStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+/// Empresa cliente. Todo dado do Celebre pertence a uma (ver docs/multiempresa.md).
+model Organization {
+  id        String             @id @default(uuid()) @db.Uuid
+  name      String             @db.VarChar(150)
+  /// tid do tenant Microsoft. null: ainda não vinculada (ex.: organização padrão antes do .env).
+  tenantId  String?            @unique @map("tenant_id") @db.VarChar(64)
+  status    OrganizationStatus @default(ACTIVE)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  users        AppUser[]
+  celebrations Celebration[]
+  channels     AnnouncementChannel[]
+  aiSettings   AiSettings?
+
+  @@map("organization")
+}
+
 /// BIRTHDAY: personName obrigatório; year opcional (nunca exibido)
 /// WORK_ANNIVERSARY: personName e year (ano de admissão) obrigatórios
 /// CUSTOM: title obrigatório; year opcional (para contar os anos)
@@ -23,15 +47,19 @@ enum CelebrationType {
 
 /// Usuário da API (painel). Quem só usa o bot pelo Teams não precisa estar aqui.
 model AppUser {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String   @db.VarChar(100)
-  email        String   @unique @db.VarChar(254)
+  id             String       @id @default(uuid()) @db.Uuid
+  name           String       @db.VarChar(100)
+  email          String       @unique @db.VarChar(254)
   /// null: conta só Microsoft. A senha fica para o acesso de emergência.
-  passwordHash String?  @map("password_hash")
-  aadObjectId  String?  @unique @map("aad_object_id") @db.VarChar(64)
-  role         Role
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  passwordHash   String?      @map("password_hash")
+  /// oid da Microsoft: único só dentro da organização (tenant).
+  aadObjectId    String?      @map("aad_object_id") @db.VarChar(64)
+  role           Role
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@unique([organizationId, aadObjectId])
   @@map("app_user")
 }
 
@@ -51,16 +79,18 @@ model Celebration {
   createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  announcements CelebrationAnnouncement[]
+  announcements  CelebrationAnnouncement[]
+  organizationId String                    @map("organization_id") @db.Uuid
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  @@index([month, day])
+  @@index([organizationId, month, day])
   @@map("celebration")
 }
 
 /// Canal do Teams que recebe os parabéns. conversationReference = "endereço" para mensagens proativas.
 model AnnouncementChannel {
   id                    String   @id @default(uuid()) @db.Uuid
-  channelId             String   @unique @map("channel_id")
+  channelId             String   @map("channel_id")
   channelName           String?  @map("channel_name")
   teamId                String?  @map("team_id")
   teamName              String?  @map("team_name")
@@ -68,8 +98,11 @@ model AnnouncementChannel {
   registeredBy          String?  @map("registered_by")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  announcements CelebrationAnnouncement[]
+  announcements  CelebrationAnnouncement[]
+  organizationId String                    @map("organization_id") @db.Uuid
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  @@unique([organizationId, channelId])
   @@map("announcement_channel")
 }
 
@@ -87,26 +120,27 @@ model CelebrationAnnouncement {
   @@map("celebration_announcement")
 }
 
-/// Configuração da IA que escreve os parabéns, editada no painel. Uma linha só (id = 1).
+/// Configuração da IA que escreve os parabéns, editada no painel. Uma linha por organização.
 /// A API key fica cifrada (AES-256-GCM); keyHint é o que o painel mostra ("sk-a••••1234").
 model AiSettings {
-  id              Int       @id @default(1)
-  enabled         Boolean   @default(true)
-  model           String    @default("claude-haiku-5-5") @db.VarChar(64)
+  organizationId  String       @id @map("organization_id") @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  enabled         Boolean      @default(true)
+  model           String       @default("claude-haiku-5-5") @db.VarChar(64)
   /// SHORT, MEDIUM ou LONG (ver GREETING_LENGTHS).
-  length          String    @default("LONG") @db.VarChar(10)
+  length          String       @default("LONG") @db.VarChar(10)
   /// Orientações de estilo da empresa, somadas às regras fixas do prompt.
-  instructions    String?   @db.VarChar(500)
+  instructions    String?      @db.VarChar(500)
   /// Tons sorteados a cada frase. Vazio: usa os tons padrão.
-  tones           String[]  @default([])
-  encryptedApiKey String?   @map("encrypted_api_key")
+  tones           String[]     @default([])
+  encryptedApiKey String?      @map("encrypted_api_key")
   iv              String?
-  authTag         String?   @map("auth_tag")
-  keyHint         String?   @map("key_hint") @db.VarChar(32)
-  lastSuccessAt   DateTime? @map("last_success_at") @db.Timestamptz(3)
-  lastErrorAt     DateTime? @map("last_error_at") @db.Timestamptz(3)
-  lastError       String?   @map("last_error") @db.VarChar(500)
-  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  authTag         String?      @map("auth_tag")
+  keyHint         String?      @map("key_hint") @db.VarChar(32)
+  lastSuccessAt   DateTime?    @map("last_success_at") @db.Timestamptz(3)
+  lastErrorAt     DateTime?    @map("last_error_at") @db.Timestamptz(3)
+  lastError       String?      @map("last_error") @db.VarChar(500)
+  updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   @@map("ai_settings")
 }

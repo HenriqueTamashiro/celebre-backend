@@ -3,6 +3,7 @@ import type { TurnContext } from 'botbuilder';
 import { AnnouncementChannelsService } from '../../channels/announcement-channels.service';
 import { readTeamsChannelData } from '../../teams/teams-channel-data';
 import type { CommandInput } from '../turn/command-input';
+import { organizationIdOf } from '../turn/turn-organization';
 import type { CommandHandler } from './command-handler';
 
 /** "@Celebre remover canal" — o canal atual deixa de receber os parabéns. */
@@ -24,7 +25,10 @@ export class RemoveChannelCommand implements CommandHandler {
       );
       return;
     }
-    const removed = await this.channels.unregisterByChannelId(channelId);
+    const removed = await this.channels.unregisterByChannelId(
+      organizationIdOf(context),
+      channelId,
+    );
     await context.sendActivity(
       removed
         ? '👋 Ok, não vou mais publicar celebrações neste canal.'

@@ -6,6 +6,7 @@ import {
 } from '../../channels/announcement-channels.service';
 import { readTeamsChannelData } from '../../teams/teams-channel-data';
 import type { CommandInput } from '../turn/command-input';
+import { organizationIdOf } from '../turn/turn-organization';
 import type { CommandHandler } from './command-handler';
 
 /**
@@ -42,7 +43,7 @@ export class ConfigureChannelCommand implements CommandHandler {
     }
 
     const reference = TurnContext.getConversationReference(activity);
-    const channel = await this.channels.register({
+    const channel = await this.channels.register(organizationIdOf(context), {
       channelId: channelData.channelId,
       channelName: channelData.channelName,
       teamId: channelData.teamId,

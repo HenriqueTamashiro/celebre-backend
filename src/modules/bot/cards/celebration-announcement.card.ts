@@ -61,7 +61,10 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
       return { attachments: [this.toCard(celebration, { ...headline, message })] };
     }
 
-    const greeting = await this.writer.write(headline.greeting);
+    const greeting = await this.writer.write(
+      celebration.organizationId,
+      headline.greeting,
+    );
     const message = greeting
       ? greeting
           .replace(PERSON_PLACEHOLDER, `**${personReference(celebration)}**`)

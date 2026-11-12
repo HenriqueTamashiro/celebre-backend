@@ -9,35 +9,51 @@ import type { CelebrationDetails } from './domain/celebration-details';
  *
  * Quem chama garante que o usuário é administrador; aqui fica só a regra de negócio
  * (responsabilidade única: autorização e cadastro mudam por motivos diferentes).
+ *
+ * `organizationId` é o primeiro parâmetro de todo método e vem SEMPRE de fonte confiável:
+ * o token do Celebre (API) ou o tenant da mensagem do Teams (bot).
  */
 @Injectable()
 export class CelebrationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  create(details: CelebrationDetails): Promise<Celebration> {
-    return this.prisma.celebration.create({ data: toRow(details) });
+  create(organizationId: string, details: CelebrationDetails): Promise<Celebration> {
+    return this.prisma.celebration.create({
+      data: { ...toRow(details), organizationId },
+    });
   }
 
-  async update(id: string, details: CelebrationDetails): Promise<Celebration> {
-    await this.getById(id);
+  async update(
+    organizationId: string,
+    id: string,
+    details: CelebrationDetails,
+  ): Promise<Celebration> {
+    await this.getById(organizationId, id); // garante que a data é desta organização
     return this.prisma.celebration.update({ where: { id }, data: toRow(details) });
   }
 
-  async delete(id: string): Promise<Celebration> {
-    const celebration = await this.getById(id);
+  async delete(organizationId: string, id: string): Promise<Celebration> {
+    const celebration = await this.getById(organizationId, id);
     await this.prisma.celebration.delete({ where: { id } });
     return celebration;
   }
 
-  async getById(id: string): Promise<Celebration> {
-    const celebration = await this.prisma.celebration.findUnique({ where: { id } });
+  /**
+   * `findFirst({ where: { id, organizationId } })` em vez de `findUnique({ where: { id } })`:
+   * o id de uma data de OUTRA empresa responde "não encontrada", igual a um id inexistente.
+   */
+  async getById(organizationId: string, id: string): Promise<Celebration> {
+    const celebration = await this.prisma.celebration.findFirst({
+      where: { id, organizationId },
+    });
     if (!celebration) throw new NotFoundError('Data não encontrada.');
     return celebration;
   }
 
   /** Na ordem do calendário: janeiro → dezembro. */
-  listAll(): Promise<Celebration[]> {
+  listAll(organizationId: string): Promise<Celebration[]> {
     return this.prisma.celebration.findMany({
+      where: { organizationId },
       orderBy: [{ month: 'asc' }, { day: 'asc' }],
     });
   }

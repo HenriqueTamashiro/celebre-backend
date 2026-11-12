@@ -62,10 +62,10 @@ export class ClaudeGreetingWriter implements GreetingWriter {
 
   constructor(private readonly settings: AiSettingsService) {}
 
-  async write(request: GreetingRequest): Promise<string | null> {
+  async write(organizationId: string, request: GreetingRequest): Promise<string | null> {
     let config: AiRuntimeConfig;
     try {
-      config = await this.settings.runtime();
+      config = await this.settings.runtime(organizationId);
     } catch (error) {
       this.logger.warn(
         `Configuração da IA indisponível: ${String(error)}. Usando texto fixo.`,
@@ -74,7 +74,7 @@ export class ClaudeGreetingWriter implements GreetingWriter {
     }
     if (!config.enabled || !config.apiKey) return null;
 
-    const attempt = await this.attempt(config, config.apiKey, request);
+    const attempt = await this.attempt(organizationId, config, config.apiKey, request);
     return attempt.ok ? attempt.text : null;
   }
 
@@ -82,8 +82,8 @@ export class ClaudeGreetingWriter implements GreetingWriter {
    * Botão "Testar" do painel: gera uma frase de exemplo com a configuração salva,
    * mesmo com a IA desligada (para conferir antes de ligar).
    */
-  async test(): Promise<GreetingTestResult> {
-    const config = await this.settings.runtime();
+  async test(organizationId: string): Promise<GreetingTestResult> {
+    const config = await this.settings.runtime(organizationId);
     if (!config.apiKey) {
       return {
         ok: false,
@@ -91,7 +91,12 @@ export class ClaudeGreetingWriter implements GreetingWriter {
       };
     }
 
-    const attempt = await this.attempt(config, config.apiKey, SAMPLE_REQUEST);
+    const attempt = await this.attempt(
+      organizationId,
+      config,
+      config.apiKey,
+      SAMPLE_REQUEST,
+    );
     return attempt.ok
       ? {
           ok: true,
@@ -109,25 +114,26 @@ export class ClaudeGreetingWriter implements GreetingWriter {
    * não é repetido: tentar de novo não resolveria.
    */
   private async attempt(
+    organizationId: string,
     config: AiRuntimeConfig,
     apiKey: string,
     request: GreetingRequest,
   ): Promise<Attempt> {
     const first = await this.generate(config, apiKey, request);
-    if (first.ok || !first.ruleBroken) return this.settle(first);
+    if (first.ok || !first.ruleBroken) return this.settle(organizationId, first);
 
     this.logger.warn(`${first.error} Tentando de novo.`);
-    return this.settle(await this.generate(config, apiKey, request));
+    return this.settle(organizationId, await this.generate(config, apiKey, request));
   }
 
-  /** Registra o resultado final (sucesso ou motivo da falha) para o painel. */
-  private async settle(result: Generated): Promise<Attempt> {
+  /** Registra o resultado final (sucesso ou motivo da falha) no painel DAQUELA empresa. */
+  private async settle(organizationId: string, result: Generated): Promise<Attempt> {
     if (result.ok) {
-      await this.settings.recordSuccess();
+      await this.settings.recordSuccess(organizationId);
       return result;
     }
     this.logger.warn(`${result.error} Usando texto fixo.`);
-    await this.settings.recordFailure(result.error);
+    await this.settings.recordFailure(organizationId, result.error);
     return { ok: false, error: result.error };
   }
 

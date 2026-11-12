@@ -1,5 +1,6 @@
 import type { PrismaService } from '../../prisma/prisma.service';
 import { InvalidInputError } from '../../shared/errors/domain-errors';
+import { ORG_SOLO } from '../../test-support/fixtures';
 import type { MicrosoftDirectory } from '../microsoft/microsoft-directory.service';
 import { CelebrationImporter } from './celebration-importer.service';
 import type { ImportRowDto } from './dto/import-celebrations.dto';
@@ -43,7 +44,13 @@ describe('CelebrationImporter', () => {
   });
 
   it('pré-visualização confere tudo e não grava', async () => {
-    const result = await importer.import('user-1', 'token-ms', [maria, joao], true);
+    const result = await importer.import(
+      ORG_SOLO,
+      'user-1',
+      'token-ms',
+      [maria, joao],
+      true,
+    );
 
     expect(result).toMatchObject({ imported: false, errors: 0, duplicates: 0 });
     expect(result.rows.map((row) => row.status)).toEqual(['ok', 'ok']);
@@ -51,7 +58,13 @@ describe('CelebrationImporter', () => {
   });
 
   it('grava as linhas válidas juntas, com a @menção achada pelo e-mail', async () => {
-    const result = await importer.import('user-1', 'token-ms', [maria, joao], false);
+    const result = await importer.import(
+      ORG_SOLO,
+      'user-1',
+      'token-ms',
+      [maria, joao],
+      false,
+    );
 
     expect(result).toMatchObject({ imported: true, created: 2 });
     const [[{ data }]] = createMany.mock.calls as [[{ data: Record<string, unknown>[] }]];
@@ -66,12 +79,18 @@ describe('CelebrationImporter', () => {
   it('linha inválida mostra o motivo com o número da linha e bloqueia a gravação', async () => {
     const semAno = { ...joao, year: undefined };
 
-    const preview = await importer.import('user-1', 'token-ms', [maria, semAno], true);
+    const preview = await importer.import(
+      ORG_SOLO,
+      'user-1',
+      'token-ms',
+      [maria, semAno],
+      true,
+    );
     expect(preview.rows[1]).toMatchObject({ line: 3, status: 'error' });
     expect(preview.rows[1].message).toContain('ano de admissão');
 
     await expect(
-      importer.import('user-1', 'token-ms', [maria, semAno], false),
+      importer.import(ORG_SOLO, 'user-1', 'token-ms', [maria, semAno], false),
     ).rejects.toBeInstanceOf(InvalidInputError);
     expect(createMany).not.toHaveBeenCalled();
   });
@@ -84,6 +103,7 @@ describe('CelebrationImporter', () => {
     ['e-mail inválido', { email: 'maria@' }, 'E-mail inválido'],
   ])('recusa %s', async (_label, change, message) => {
     const result = await importer.import(
+      ORG_SOLO,
       'user-1',
       'token-ms',
       [{ ...maria, ...change }],
@@ -94,12 +114,28 @@ describe('CelebrationImporter', () => {
     expect(result.rows[0].message).toContain(message);
   });
 
+  it('grava na organização do token e só compara com as datas dela', async () => {
+    await importer.import(ORG_SOLO, 'user-1', 'token-ms', [maria], false);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { organizationId: ORG_SOLO } }),
+    );
+    const [[{ data }]] = createMany.mock.calls as [[{ data: Record<string, unknown>[] }]];
+    expect(data[0]).toMatchObject({ organizationId: ORG_SOLO });
+  });
+
   it('ignora o que já está cadastrado, sem diferenciar acento e maiúscula', async () => {
     findMany.mockResolvedValue([
       { type: 'BIRTHDAY', personName: 'maria  silva', title: null, day: 15, month: 3 },
     ]);
 
-    const result = await importer.import('user-1', 'token-ms', [maria, joao], false);
+    const result = await importer.import(
+      ORG_SOLO,
+      'user-1',
+      'token-ms',
+      [maria, joao],
+      false,
+    );
 
     expect(result).toMatchObject({ created: 1, duplicates: 1 });
     expect(result.rows[0].status).toBe('duplicate');
@@ -107,6 +143,7 @@ describe('CelebrationImporter', () => {
 
   it('a mesma pessoa duas vezes na planilha entra uma vez só', async () => {
     const result = await importer.import(
+      ORG_SOLO,
       'user-1',
       'token-ms',
       [maria, { ...maria, line: 9 }],
@@ -117,7 +154,7 @@ describe('CelebrationImporter', () => {
   });
 
   it('sem login Microsoft importa sem @menção e avisa', async () => {
-    const result = await importer.import('user-1', undefined, [maria], false);
+    const result = await importer.import(ORG_SOLO, 'user-1', undefined, [maria], false);
 
     expect(findByEmails).not.toHaveBeenCalled();
     expect(result.rows[0]).toMatchObject({ status: 'ok', mention: false });
@@ -128,7 +165,7 @@ describe('CelebrationImporter', () => {
   it('falha na Microsoft não impede a importação', async () => {
     findByEmails.mockRejectedValue(new InvalidInputError('Falta consentimento.'));
 
-    const result = await importer.import('user-1', 'token-ms', [maria], false);
+    const result = await importer.import(ORG_SOLO, 'user-1', 'token-ms', [maria], false);
 
     expect(result.created).toBe(1);
     expect(result.rows[0].message).toContain('Falta consentimento');
@@ -137,7 +174,7 @@ describe('CelebrationImporter', () => {
   it('e-mail que não existe na organização vira aviso', async () => {
     findByEmails.mockResolvedValue(new Map());
 
-    const result = await importer.import('user-1', 'token-ms', [maria], true);
+    const result = await importer.import(ORG_SOLO, 'user-1', 'token-ms', [maria], true);
 
     expect(result.rows[0]).toMatchObject({ status: 'ok', mention: false });
     expect(result.rows[0].message).toContain('não encontrado');

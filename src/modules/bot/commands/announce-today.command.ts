@@ -5,6 +5,7 @@ import {
   type AnnouncementSummary,
 } from '../../announcements/daily-celebration-announcer.service';
 import type { CommandInput } from '../turn/command-input';
+import { organizationIdOf } from '../turn/turn-organization';
 import type { CommandHandler } from './command-handler';
 
 /**
@@ -22,7 +23,9 @@ export class AnnounceTodayCommand implements CommandHandler {
   }
 
   async handle(context: TurnContext): Promise<void> {
-    await context.sendActivity(describe(await this.announcer.announceToday()));
+    await context.sendActivity(
+      describe(await this.announcer.announceToday(organizationIdOf(context))),
+    );
   }
 }
 

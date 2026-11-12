@@ -3,6 +3,7 @@ import type { TurnContext } from 'botbuilder';
 import { CelebrationsService } from '../../celebrations/celebrations.service';
 import { summaryOf } from '../cards/celebration-labels';
 import type { CommandInput } from '../turn/command-input';
+import { organizationIdOf } from '../turn/turn-organization';
 import { CelebrationCommandParser } from './celebration-command.parser';
 import type { CommandHandler } from './command-handler';
 
@@ -24,7 +25,10 @@ export class AddCelebrationCommand implements CommandHandler {
   }
 
   async handle(context: TurnContext, input: CommandInput): Promise<void> {
-    const saved = await this.celebrations.create(this.parser.parse(input.original));
+    const saved = await this.celebrations.create(
+      organizationIdOf(context),
+      this.parser.parse(input.original),
+    );
     await context.sendActivity(`✅ Data cadastrada: ${summaryOf(saved)}`);
   }
 }

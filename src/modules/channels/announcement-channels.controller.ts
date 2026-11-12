@@ -1,5 +1,6 @@
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe } from '@nestjs/common';
 import { AdminOnly } from '../auth/decorators/admin-only.decorator';
+import { CurrentOrganizationId } from '../auth/decorators/current-organization-id.decorator';
 import {
   AnnouncementChannelsService,
   channelDisplayName,
@@ -16,8 +17,8 @@ export class AnnouncementChannelsController {
 
   /** Não expõe o conversationReference: é detalhe interno do Bot Framework. */
   @Get()
-  async list() {
-    return (await this.channels.listAll()).map((channel) => ({
+  async list(@CurrentOrganizationId() organizationId: string) {
+    return (await this.channels.listAll(organizationId)).map((channel) => ({
       id: channel.id,
       displayName: channelDisplayName(channel),
       channelName: channel.channelName,
@@ -28,7 +29,10 @@ export class AnnouncementChannelsController {
 
   @Delete(':id')
   @HttpCode(204)
-  async delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    await this.channels.delete(id);
+  async delete(
+    @CurrentOrganizationId() organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    await this.channels.delete(organizationId, id);
   }
 }

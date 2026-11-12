@@ -16,6 +16,7 @@ import {
 import { InvalidInputError } from '../../shared/errors/domain-errors';
 import { BusinessCalendar } from '../../shared/time/business-calendar.service';
 import { AdminOnly } from '../auth/decorators/admin-only.decorator';
+import { CurrentOrganizationId } from '../auth/decorators/current-organization-id.decorator';
 import { CurrentUserId } from '../auth/decorators/current-user-id.decorator';
 import { CelebrationImporter } from './celebration-importer.service';
 import { CelebrationAgenda } from './celebration-agenda.service';
@@ -33,6 +34,7 @@ const MAX_UPCOMING_DAYS = 366;
  *   a variável, e `@Param('id')` pega o valor dela (ex.: /celebrations/3f2a... → id = "3f2a...").
  * - `@Query('days')` lê a query string: em /celebrations/upcoming?days=7 → days = "7".
  * - `@Body()` converte o JSON do corpo no DTO (validado pelo ValidationPipe global).
+ * - `@CurrentOrganizationId()` lê a empresa do TOKEN (claim "org"), nunca da requisição.
  */
 @Controller('celebrations')
 @AdminOnly()
@@ -45,34 +47,45 @@ export class CelebrationsController {
   ) {}
 
   @Get()
-  async list() {
-    return (await this.celebrations.listAll()).map(toCelebrationResponse);
+  async list(@CurrentOrganizationId() organizationId: string) {
+    return (await this.celebrations.listAll(organizationId)).map(toCelebrationResponse);
   }
 
   /** Rota fixa declarada ANTES de `:id`, senão "upcoming" seria lido como um id. */
   @Get('upcoming')
-  async upcoming(@Query('days', new DefaultValuePipe(30), ParseIntPipe) days: number) {
+  async upcoming(
+    @CurrentOrganizationId() organizationId: string,
+    @Query('days', new DefaultValuePipe(30), ParseIntPipe) days: number,
+  ) {
     if (days < 0 || days > MAX_UPCOMING_DAYS) {
       throw new InvalidInputError(`"days" deve estar entre 0 e ${MAX_UPCOMING_DAYS}.`);
     }
     const today = this.calendar.today();
     // As duas consultas não dependem uma da outra: Promise.all roda em paralelo.
     const [upcoming, announcedToday] = await Promise.all([
-      this.agenda.upcoming(today, days),
-      this.agenda.announcedOn(today),
+      this.agenda.upcoming(organizationId, today, days),
+      this.agenda.announcedOn(organizationId, today),
     ]);
     return upcoming.map((item) => toUpcomingResponse(item, today, announcedToday));
   }
 
   /** ParseUUIDPipe responde 400 se o id não for um UUID, antes de chegar ao banco. */
   @Get(':id')
-  async get(@Param('id', ParseUUIDPipe) id: string) {
-    return toCelebrationResponse(await this.celebrations.getById(id));
+  async get(
+    @CurrentOrganizationId() organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return toCelebrationResponse(await this.celebrations.getById(organizationId, id));
   }
 
   @Post()
-  async create(@Body() dto: CelebrationRequestDto) {
-    return toCelebrationResponse(await this.celebrations.create(dto.toDetails()));
+  async create(
+    @CurrentOrganizationId() organizationId: string,
+    @Body() dto: CelebrationRequestDto,
+  ) {
+    return toCelebrationResponse(
+      await this.celebrations.create(organizationId, dto.toDetails()),
+    );
   }
 
   /**
@@ -82,24 +95,37 @@ export class CelebrationsController {
   @Post('import')
   @HttpCode(200)
   import(
+    @CurrentOrganizationId() organizationId: string,
     @CurrentUserId() userId: string,
     @Headers('x-microsoft-token') microsoftToken: string | undefined,
     @Body() dto: ImportCelebrationsDto,
   ) {
-    return this.importer.import(userId, microsoftToken, dto.rows, dto.dryRun);
+    return this.importer.import(
+      organizationId,
+      userId,
+      microsoftToken,
+      dto.rows,
+      dto.dryRun,
+    );
   }
 
   @Put(':id')
   async update(
+    @CurrentOrganizationId() organizationId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CelebrationRequestDto,
   ) {
-    return toCelebrationResponse(await this.celebrations.update(id, dto.toDetails()));
+    return toCelebrationResponse(
+      await this.celebrations.update(organizationId, id, dto.toDetails()),
+    );
   }
 
   @Delete(':id')
   @HttpCode(204)
-  async delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    await this.celebrations.delete(id);
+  async delete(
+    @CurrentOrganizationId() organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    await this.celebrations.delete(organizationId, id);
   }
 }

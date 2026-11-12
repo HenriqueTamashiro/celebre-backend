@@ -1,3 +1,4 @@
+import { ORG_SOLO } from '../../test-support/fixtures';
 import type { AiRuntimeConfig, AiSettingsService } from './ai-settings.service';
 import { ClaudeGreetingWriter } from './claude-greeting-writer.service';
 
@@ -15,6 +16,7 @@ describe('ClaudeGreetingWriter', () => {
     content: [{ type: 'text', text }],
   });
 
+  let runtime: jest.Mock;
   let recordSuccess: jest.Mock;
   let recordFailure: jest.Mock;
 
@@ -28,8 +30,9 @@ describe('ClaudeGreetingWriter', () => {
       apiKey: 'chave',
       ...overrides,
     };
+    runtime = jest.fn().mockResolvedValue(config);
     return new ClaudeGreetingWriter({
-      runtime: jest.fn().mockResolvedValue(config),
+      runtime,
       recordSuccess,
       recordFailure,
     } as unknown as AiSettingsService);
@@ -42,31 +45,39 @@ describe('ClaudeGreetingWriter', () => {
   });
 
   it('sem chave não chama a IA', async () => {
-    await expect(writerWith({ apiKey: null }).write(request)).resolves.toBeNull();
+    await expect(
+      writerWith({ apiKey: null }).write(ORG_SOLO, request),
+    ).resolves.toBeNull();
     expect(create).not.toHaveBeenCalled();
   });
 
   it('desligada no painel não chama a IA', async () => {
-    await expect(writerWith({ enabled: false }).write(request)).resolves.toBeNull();
+    await expect(
+      writerWith({ enabled: false }).write(ORG_SOLO, request),
+    ).resolves.toBeNull();
     expect(create).not.toHaveBeenCalled();
   });
 
   it('devolve a frase válida, usa o modelo do painel e registra o sucesso', async () => {
     create.mockResolvedValue(reply('Parabéns, {pessoa}! 🎉'));
 
-    await expect(writerWith({ model: 'claude-sonnet-5-5' }).write(request)).resolves.toBe(
-      'Parabéns, {pessoa}! 🎉',
-    );
+    await expect(
+      writerWith({ model: 'claude-sonnet-5-5' }).write(ORG_SOLO, request),
+    ).resolves.toBe('Parabéns, {pessoa}! 🎉');
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ model: 'claude-sonnet-5-5' }),
     );
-    expect(recordSuccess).toHaveBeenCalled();
+    expect(runtime).toHaveBeenCalledWith(ORG_SOLO);
+    expect(recordSuccess).toHaveBeenCalledWith(ORG_SOLO);
   });
 
   it('as orientações do admin entram no prompt de sistema, depois das regras', async () => {
     create.mockResolvedValue(reply('Parabéns, {pessoa}!'));
 
-    await writerWith({ instructions: 'Cite o espírito de equipe.' }).write(request);
+    await writerWith({ instructions: 'Cite o espírito de equipe.' }).write(
+      ORG_SOLO,
+      request,
+    );
 
     const [[{ system }]] = create.mock.calls as [[{ system: string }]];
     expect(system).toContain('<preferencias>Cite o espírito de equipe.</preferencias>');
@@ -86,8 +97,8 @@ describe('ClaudeGreetingWriter', () => {
   ])('resposta %s vira null e o motivo fica registrado', async (_label, arrange) => {
     arrange();
 
-    await expect(writerWith().write(request)).resolves.toBeNull();
-    expect(recordFailure).toHaveBeenCalledWith(expect.any(String));
+    await expect(writerWith().write(ORG_SOLO, request)).resolves.toBeNull();
+    expect(recordFailure).toHaveBeenCalledWith(ORG_SOLO, expect.any(String));
   });
 
   it('sem crédito, o motivo registrado explica o que fazer', async () => {
@@ -95,9 +106,12 @@ describe('ClaudeGreetingWriter', () => {
       Object.assign(new Error('400 Your credit balance is too low'), { status: 400 }),
     );
 
-    await writerWith().write(request);
+    await writerWith().write(ORG_SOLO, request);
 
-    expect(recordFailure).toHaveBeenCalledWith(expect.stringContaining('sem créditos'));
+    expect(recordFailure).toHaveBeenCalledWith(
+      ORG_SOLO,
+      expect.stringContaining('sem créditos'),
+    );
     expect(create).toHaveBeenCalledTimes(1); // erro de API não é repetido
   });
 
@@ -106,7 +120,9 @@ describe('ClaudeGreetingWriter', () => {
       .mockResolvedValueOnce(reply('{pessoa} e {pessoa}!'))
       .mockResolvedValueOnce(reply('Parabéns, {pessoa}!'));
 
-    await expect(writerWith().write(request)).resolves.toBe('Parabéns, {pessoa}!');
+    await expect(writerWith().write(ORG_SOLO, request)).resolves.toBe(
+      'Parabéns, {pessoa}!',
+    );
     expect(create).toHaveBeenCalledTimes(2);
     expect(recordFailure).not.toHaveBeenCalled();
   });
@@ -114,9 +130,10 @@ describe('ClaudeGreetingWriter', () => {
   it('o motivo registrado diz qual regra falhou', async () => {
     create.mockResolvedValue(reply('{pessoa} e {pessoa}!'));
 
-    await writerWith().write(request);
+    await writerWith().write(ORG_SOLO, request);
 
     expect(recordFailure).toHaveBeenCalledWith(
+      ORG_SOLO,
       'A mensagem da IA usou {pessoa} 2 vez(es), e não 1.',
     );
   });
@@ -124,7 +141,7 @@ describe('ClaudeGreetingWriter', () => {
   it('o teste do painel troca {pessoa} pelo nome de exemplo', async () => {
     create.mockResolvedValue(reply('Feliz aniversário, {pessoa}! 🎂'));
 
-    await expect(writerWith({ enabled: false }).test()).resolves.toEqual({
+    await expect(writerWith({ enabled: false }).test(ORG_SOLO)).resolves.toEqual({
       ok: true,
       model: 'claude-haiku-5-5',
       text: 'Feliz aniversário, Maria Silva! 🎂',
@@ -132,7 +149,7 @@ describe('ClaudeGreetingWriter', () => {
   });
 
   it('o teste sem chave explica o motivo', async () => {
-    await expect(writerWith({ apiKey: null }).test()).resolves.toMatchObject({
+    await expect(writerWith({ apiKey: null }).test(ORG_SOLO)).resolves.toMatchObject({
       ok: false,
     });
   });

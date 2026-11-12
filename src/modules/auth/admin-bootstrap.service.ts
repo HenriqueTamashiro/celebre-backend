@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DEFAULT_ORGANIZATION_ID } from '../organizations/organization';
 import { normalizeEmail } from './normalize-email';
 
 /**
@@ -39,6 +40,7 @@ export class AdminBootstrap implements OnApplicationBootstrap {
         email: normalizeEmail(email),
         passwordHash: await argon2.hash(password),
         role: Role.ADMIN,
+        organizationId: DEFAULT_ORGANIZATION_ID,
       },
     });
     this.logger.log(`Administrador inicial criado para ${normalizeEmail(email)}`);

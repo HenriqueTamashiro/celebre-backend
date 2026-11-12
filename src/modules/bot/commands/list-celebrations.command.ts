@@ -5,6 +5,7 @@ import { CelebrationsService } from '../../celebrations/celebrations.service';
 import { CelebrationListCard } from '../cards/celebration-list.card';
 import { BotAdminPolicy } from '../security/bot-admin-policy.service';
 import type { CommandInput } from '../turn/command-input';
+import { organizationIdOf } from '../turn/turn-organization';
 import type { CommandHandler } from './command-handler';
 
 /** "listar" — todas as datas; administradores recebem também os botões de remover. */
@@ -22,7 +23,7 @@ export class ListCelebrationsCommand implements CommandHandler {
   }
 
   async handle(context: TurnContext): Promise<void> {
-    const all = await this.celebrations.listAll();
+    const all = await this.celebrations.listAll(organizationIdOf(context));
     if (all.length === 0) {
       await context.sendActivity(
         'Ainda não há datas cadastradas. Um administrador pode usar `cadastrar`.',

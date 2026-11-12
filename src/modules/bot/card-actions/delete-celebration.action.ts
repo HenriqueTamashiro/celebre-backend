@@ -5,6 +5,7 @@ import { CelebrationsService } from '../../celebrations/celebrations.service';
 import { CardAction, CELEBRATION_ID_FIELD } from '../cards/card-actions';
 import { summaryOf } from '../cards/celebration-labels';
 import type { SubmitData } from '../turn/submit-data';
+import { organizationIdOf } from '../turn/turn-organization';
 import type { CardActionHandler } from './card-action-handler';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,7 +24,7 @@ export class DeleteCelebrationAction implements CardActionHandler {
     if (!UUID_PATTERN.test(id))
       throw new InvalidInputError('Identificador de data inválido.');
 
-    const removed = await this.celebrations.delete(id);
+    const removed = await this.celebrations.delete(organizationIdOf(context), id);
     await context.sendActivity(`🗑️ Data removida: ${summaryOf(removed)}`);
   }
 }

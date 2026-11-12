@@ -8,6 +8,7 @@ import { BusinessCalendar } from '../../shared/time/business-calendar.service';
 import { toUtcMidnight, type PlainDate } from '../../shared/time/plain-date';
 import type { Celebration } from '../celebrations/domain/celebration';
 import { CelebrationAgenda } from '../celebrations/celebration-agenda.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import {
   AnnouncementChannelsService,
   conversationReferenceOf,
@@ -35,13 +36,14 @@ export interface AnnouncementSummary {
 type Outcome = 'sent' | 'skipped' | 'failed';
 
 /**
- * Publica os parabéns do dia em todos os canais cadastrados.
+ * Publica os parabéns do dia nos canais de cada organização.
  *
- * Fluxo de um 15/03 com o aniversário da Maria e 1 canal:
- *   cron (9h)          → announceToday()
+ * Fluxo de um 15/03 com o aniversário da Maria (empresa Solo) e 1 canal da Solo:
+ *   cron (9h)          → announceAllOrganizations() → para cada empresa ACTIVE:
+ *   announceToday("org-solo")
  *   BusinessCalendar   → hoje = 2026-03-15
- *   CelebrationAgenda  → [aniversário da Maria]
- *   ChannelsService    → [RH › Geral]
+ *   CelebrationAgenda  → [aniversário da Maria]      (só datas da Solo)
+ *   ChannelsService    → [RH › Geral]                (só canais da Solo)
  *   já anunciado hoje? → não → monta card → messenger.send() → grava celebration_announcement
  *   cron (10h)         → já anunciado hoje? → sim → pula
  */
@@ -54,6 +56,7 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
     private readonly calendar: BusinessCalendar,
     private readonly agenda: CelebrationAgenda,
     private readonly channels: AnnouncementChannelsService,
+    private readonly organizations: OrganizationsService,
     @Inject(ANNOUNCEMENT_MESSAGE_FACTORY)
     private readonly messageFactory: AnnouncementMessageFactory,
     @Inject(CONVERSATION_MESSENGER) private readonly messenger: ConversationMessenger,
@@ -74,23 +77,36 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
 
   private async announceOnSchedule(): Promise<void> {
     try {
-      const summary = await this.announceToday();
-      if (summary.sent > 0 || summary.failed > 0)
-        this.logger.log(JSON.stringify(summary));
+      await this.announceAllOrganizations();
     } catch (error) {
       this.logger.error(`Rodada de anúncios falhou: ${String(error)}`);
+    }
+  }
+
+  /** Uma empresa com erro não impede as outras de receberem os parabéns. */
+  async announceAllOrganizations(): Promise<void> {
+    for (const organization of await this.organizations.listActive()) {
+      try {
+        const summary = await this.announceToday(organization.id);
+        if (summary.sent > 0 || summary.failed > 0) {
+          this.logger.log(`${organization.name}: ${JSON.stringify(summary)}`);
+        }
+      } catch (error) {
+        this.logger.error(`Anúncios de ${organization.name} falharam: ${String(error)}`);
+      }
     }
   }
 
   /**
    * Pode rodar a qualquer hora (ex.: comando "anunciar hoje"): por causa do registro
    * de anúncios, nunca envia a mesma data duas vezes no mesmo dia e canal.
+   * Datas e canais vêm da MESMA organização: a data da empresa A nunca vai para o canal da B.
    */
-  async announceToday(): Promise<AnnouncementSummary> {
+  async announceToday(organizationId: string): Promise<AnnouncementSummary> {
     const today = this.calendar.today();
     const [celebrations, channels] = await Promise.all([
-      this.agenda.celebrationsOn(today),
-      this.channels.listAll(),
+      this.agenda.celebrationsOn(organizationId, today),
+      this.channels.listAll(organizationId),
     ]);
     const summary: AnnouncementSummary = {
       celebrations: celebrations.length,

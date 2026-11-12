@@ -8,6 +8,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { BotModule } from './modules/bot/bot.module';
 import { CelebrationsModule } from './modules/celebrations/celebrations.module';
 import { ChannelsModule } from './modules/channels/channels.module';
+import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { TeamsModule } from './modules/teams/teams.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { HomeController } from './shared/home.controller';
@@ -27,6 +28,7 @@ import { SharedModule } from './shared/shared.module';
     ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 5 }] }),
     SharedModule,
     PrismaModule,
+    OrganizationsModule,
     TeamsModule,
     AuthModule,
     CelebrationsModule,

@@ -25,7 +25,12 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
-      if (typeof payload.sub !== 'string' || !Array.isArray(payload.roles)) {
+      // Tokens emitidos antes do Celebre multiempresa não têm "org": a pessoa entra de novo.
+      if (
+        typeof payload.sub !== 'string' ||
+        typeof payload.org !== 'string' ||
+        !Array.isArray(payload.roles)
+      ) {
         throw new Error('payload incompleto');
       }
       request.user = payload;

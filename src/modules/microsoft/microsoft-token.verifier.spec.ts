@@ -63,8 +63,9 @@ describe('MicrosoftTokenVerifier', () => {
     };
   });
 
-  it('aceita o token certo e devolve a identidade', async () => {
+  it('aceita o token certo e devolve a identidade, com o tenant (tid)', async () => {
     await expect(verifier().verify(await tokenWith())).resolves.toEqual({
+      tenantId: TENANT_ID,
       objectId: 'aad-ana',
       name: 'Ana',
       email: 'ana@empresa.com',

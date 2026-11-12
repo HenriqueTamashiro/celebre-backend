@@ -1,11 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ActivityHandler, TurnContext } from 'botbuilder';
 import { DomainError } from '../../shared/errors/domain-errors';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { CardActionRouter } from './card-actions/card-action-router.service';
 import { WelcomeCard } from './cards/welcome.card';
 import { CommandRouter } from './commands/command-router.service';
 import { CommandInput } from './turn/command-input';
 import { SubmitData } from './turn/submit-data';
+import { setTurnOrganization, tenantIdOf } from './turn/turn-organization';
+
+const UNKNOWN_ORGANIZATION =
+  '🔒 Esta organização ainda não usa o Celebre. Peça ao administrador de TI para conectá-la.';
 
 /**
  * Lógica do bot por tipo de activity. O ActivityHandler do botbuilder chama:
@@ -20,6 +25,7 @@ export class CelebreBot extends ActivityHandler {
     private readonly commandRouter: CommandRouter,
     private readonly cardActionRouter: CardActionRouter,
     private readonly welcomeCard: WelcomeCard,
+    private readonly organizations: OrganizationsService,
   ) {
     super();
 
@@ -35,6 +41,14 @@ export class CelebreBot extends ActivityHandler {
   }
 
   private async handleMessage(context: TurnContext): Promise<void> {
+    // 1º de qual empresa é a mensagem; tudo o que vem depois lê e grava só nela.
+    const organization = await this.organizations.findActiveByTenant(tenantIdOf(context));
+    if (!organization) {
+      await context.sendActivity(UNKNOWN_ORGANIZATION);
+      return;
+    }
+    setTurnOrganization(context, organization.id);
+
     const submitData = SubmitData.from(context.activity.value);
     if (submitData.hasAction()) {
       await this.cardActionRouter.dispatch(context, submitData);

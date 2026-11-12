@@ -30,7 +30,7 @@ export function conversationReferenceOf(
   return channel.conversationReference as Partial<ConversationReference>;
 }
 
-/** Canais que recebem os parabéns. */
+/** Canais que recebem os parabéns. Cada canal pertence a uma organização. */
 @Injectable()
 export class AnnouncementChannelsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -39,7 +39,10 @@ export class AnnouncementChannelsService {
    * Cadastra o canal ou, se já existir, atualiza os dados (o serviceUrl pode mudar).
    * `upsert` = "update se existir, senão insert", numa única operação.
    */
-  register(registration: ChannelRegistration): Promise<AnnouncementChannel> {
+  register(
+    organizationId: string,
+    registration: ChannelRegistration,
+  ): Promise<AnnouncementChannel> {
     const data = {
       channelName: registration.channelName ?? null,
       teamId: registration.teamId ?? null,
@@ -48,26 +51,38 @@ export class AnnouncementChannelsService {
       registeredBy: registration.registeredBy ?? null,
     };
     return this.prisma.announcementChannel.upsert({
-      where: { channelId: registration.channelId },
-      create: { channelId: registration.channelId, ...data },
+      // Chave composta (organizationId + channelId): o nome é gerado pelo Prisma a partir da @@unique.
+      where: {
+        organizationId_channelId: { organizationId, channelId: registration.channelId },
+      },
+      create: { organizationId, channelId: registration.channelId, ...data },
       update: data,
     });
   }
 
   /** @returns false se o canal não estava cadastrado */
-  async unregisterByChannelId(channelId: string): Promise<boolean> {
+  async unregisterByChannelId(
+    organizationId: string,
+    channelId: string,
+  ): Promise<boolean> {
     const { count } = await this.prisma.announcementChannel.deleteMany({
-      where: { channelId },
+      where: { organizationId, channelId },
     });
     return count > 0;
   }
 
-  async delete(id: string): Promise<void> {
-    const { count } = await this.prisma.announcementChannel.deleteMany({ where: { id } });
+  /** deleteMany com { id, organizationId }: o canal de outra empresa conta como "não encontrado". */
+  async delete(organizationId: string, id: string): Promise<void> {
+    const { count } = await this.prisma.announcementChannel.deleteMany({
+      where: { id, organizationId },
+    });
     if (count === 0) throw new NotFoundError('Canal não encontrado.');
   }
 
-  listAll(): Promise<AnnouncementChannel[]> {
-    return this.prisma.announcementChannel.findMany({ orderBy: { createdAt: 'asc' } });
+  listAll(organizationId: string): Promise<AnnouncementChannel[]> {
+    return this.prisma.announcementChannel.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 }

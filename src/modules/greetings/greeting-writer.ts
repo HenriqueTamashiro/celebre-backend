@@ -65,8 +65,11 @@ export const DEFAULT_GREETING_LENGTH: GreetingLength = 'LONG';
  * implementação (Inversão de Dependência).
  */
 export interface GreetingWriter {
-  /** @returns null quando não há frase utilizável: o card usa o texto fixo. Não lança erro. */
-  write(request: GreetingRequest): Promise<string | null>;
+  /**
+   * @param organizationId de quem é a celebração: cada empresa tem a própria configuração de IA
+   * @returns null quando não há frase utilizável: o card usa o texto fixo. Não lança erro.
+   */
+  write(organizationId: string, request: GreetingRequest): Promise<string | null>;
 }
 
 export const GREETING_WRITER = Symbol('GREETING_WRITER');

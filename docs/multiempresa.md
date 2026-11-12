@@ -131,8 +131,25 @@ organização.
 
 | Etapa | Conteúdo | Situação |
 |---|---|---|
-| 1 | `Organization` + `organizationId` em tudo, Solo como organização padrão, testes de isolamento | em andamento (branch `dev`) |
+| 1 | `Organization` + `organizationId` em tudo, Solo como organização padrão, testes de isolamento | ✅ feita (branch `dev`) |
 | 2 | Login multitenant: verifier aceita qualquer `tid` cadastrado; OBO no tenant do usuário | pendente |
 | 3 | Onboarding com consentimento do administrador | pendente |
 | 4 | Bot em vários tenants: conferir as regras atuais do Azure Bot Service (a Microsoft restringiu a criação de bots multitenant em 2025) e instalação do app pelo Teams Admin Center de cada cliente | pendente |
 | extra | Row-Level Security no Postgres como segunda barreira | opcional |
+
+## Etapa 1 — o que mudou na prática
+
+- **Migration** `20261112000000_organizations`: cria `organization`, a organização padrão,
+  e `organization_id` em `app_user`, `celebration`, `announcement_channel` e `ai_settings`.
+  Em produção: `npx prisma migrate deploy` (faça backup antes).
+- **Token do Celebre** ganhou o claim `org`. Tokens antigos (sem `org`) são recusados
+  pelo `JwtAuthGuard`: **quem estava logado precisa entrar de novo** uma vez.
+- **API**: todo controller usa `@CurrentOrganizationId()`; os services recebem
+  `organizationId` como primeiro parâmetro e filtram por ele.
+- **Bot**: `CelebreBot` resolve a organização pelo `conversation.tenantId` e a guarda no
+  `turnState` (`bot/turn/turn-organization.ts`); tenant sem organização ACTIVE recebe
+  "Esta organização ainda não usa o Celebre".
+- **Agendador**: `announceAllOrganizations()` percorre as organizações ACTIVE; o erro de
+  uma não impede as outras.
+- **Ainda igual (etapas 2–4)**: o login Microsoft e a busca no diretório continuam
+  aceitando só o tenant do `.env`, e `BOT_ADMIN_AAD_OBJECT_IDS` continua global.
