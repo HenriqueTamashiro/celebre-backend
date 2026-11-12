@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import {
@@ -48,6 +48,7 @@ interface MicrosoftClaims extends JWTPayload {
  */
 @Injectable()
 export class MicrosoftTokenVerifier {
+  private readonly logger = new Logger(MicrosoftTokenVerifier.name);
   private readonly clientId: string;
   private readonly keys?: ReturnType<typeof createRemoteJWKSet>;
 
@@ -70,12 +71,18 @@ export class MicrosoftTokenVerifier {
         audience: [this.clientId, `api://${this.clientId}`],
         // Sem `issuer` aqui: ele depende do tid de cada token e é conferido logo abaixo.
       }));
-    } catch {
+    } catch (error) {
+      // Só o motivo (ex.: 'unexpected "aud" claim value'), nunca o token.
+      this.logger.warn(`Token Microsoft recusado: ${describeJoseError(error)}`);
       throw new InvalidCredentialsError('Token da Microsoft inválido ou expirado.');
     }
 
     const hasScope = (claims.scp ?? '').split(' ').includes(REQUIRED_SCOPE);
     if (!issuedForOwnTenant(claims) || !hasScope || !claims.oid) {
+      this.logger.warn(
+        `Token Microsoft recusado: emissor coerente=${issuedForOwnTenant(claims)}, ` +
+          `scp="${claims.scp ?? ''}", oid=${claims.oid ? 'presente' : 'ausente'}`,
+      );
       throw new InvalidCredentialsError('Token da Microsoft inválido ou expirado.');
     }
     if (claims.tid!.toLowerCase() === PERSONAL_ACCOUNTS_TENANT) {
@@ -92,6 +99,13 @@ export class MicrosoftTokenVerifier {
       email,
     };
   }
+}
+
+/** Erros do jose têm `code` (ex.: ERR_JWT_EXPIRED) e uma mensagem sem dados do token. */
+function describeJoseError(error: unknown): string {
+  if (!(error instanceof Error)) return 'erro desconhecido';
+  const code = (error as { code?: string }).code;
+  return code ? `${code}: ${error.message}` : error.message;
 }
 
 /**

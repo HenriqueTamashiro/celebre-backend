@@ -13,6 +13,8 @@ const GRAPH_SCOPE = 'https://graph.microsoft.com/User.ReadBasic.All';
 const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
 const USER_FIELDS = 'id,displayName,mail,userPrincipalName';
 const MAX_RESULTS = '10';
+/** Máximo que o Graph devolve numa página de /users. */
+const MAX_PEOPLE = 999;
 const EMAIL_LOOKUP_CONCURRENCY = 5;
 /** AADSTS65001: falta consentimento para a permissão do Graph. */
 const CONSENT_MISSING = 'AADSTS65001';
@@ -22,6 +24,12 @@ export interface DirectoryUser {
   id: string;
   name: string;
   email: string;
+}
+
+/** A lista da organização. `truncated`: havia mais de MAX_PEOPLE; o painel usa a busca. */
+export interface DirectoryPeople {
+  people: DirectoryUser[];
+  truncated: boolean;
 }
 
 interface GraphUser {
@@ -73,6 +81,39 @@ export class MicrosoftDirectory {
 
     const { value } = (await response.json()) as { value: GraphUser[] };
     return value.map(toDirectoryUser);
+  }
+
+  /**
+   * Pessoas da organização de quem está logado, em ordem alfabética, para escolher numa lista.
+   *
+   *   GET /users?$select=id,displayName,mail,userPrincipalName&$orderby=displayName&$top=999
+   *
+   * A organização não é parâmetro: ela vem do token do Graph, trocado no tenant da empresa do
+   * usuário (ver graphTokenFor). Ficam de fora convidados (#EXT# no login) e contas sem e-mail,
+   * como salas de reunião sem caixa de correio.
+   */
+  async listPeople(
+    userId: string,
+    microsoftToken: string | undefined,
+  ): Promise<DirectoryPeople> {
+    const graphToken = await this.graphTokenFor(userId, microsoftToken);
+    const query = new URLSearchParams({
+      $select: USER_FIELDS,
+      $orderby: 'displayName',
+      $top: String(MAX_PEOPLE),
+    });
+    const response = await this.callGraph(`/users?${query.toString()}`, graphToken);
+    if (!response.ok) throw this.unavailable(`lista: HTTP ${response.status}`);
+
+    // "@odata.nextLink" existe quando há mais páginas: mais de 999 pessoas.
+    const body = (await response.json()) as {
+      value: GraphUser[];
+      '@odata.nextLink'?: string;
+    };
+    return {
+      people: body.value.filter(isPerson).map(toDirectoryUser),
+      truncated: Boolean(body['@odata.nextLink']),
+    };
   }
 
   async getUser(
@@ -219,6 +260,16 @@ export class MicrosoftDirectory {
       'Não foi possível consultar a Microsoft. Tente novamente.',
     );
   }
+}
+
+/** Convidado de outra empresa: o login vira "maria_acme.com#EXT#@solo.onmicrosoft.com". */
+function isPerson(user: GraphUser): boolean {
+  const email = user.mail ?? user.userPrincipalName ?? '';
+  return (
+    email !== '' &&
+    !email.includes('#EXT#') &&
+    !(user.userPrincipalName ?? '').includes('#EXT#')
+  );
 }
 
 function toDirectoryUser(user: GraphUser): DirectoryUser {

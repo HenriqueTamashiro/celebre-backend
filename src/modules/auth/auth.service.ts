@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import type { AppUser } from '@prisma/client';
@@ -18,6 +18,7 @@ const NO_ORGANIZATION =
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   /** Hash de uma senha qualquer: gasta o mesmo tempo quando o e-mail não existe. */
   private readonly dummyHash = argon2.hash('celebre-dummy-password');
 
@@ -60,14 +61,24 @@ export class AuthService {
   async loginWithMicrosoft(microsoftToken: string): Promise<string> {
     const identity = await this.microsoftTokens.verify(microsoftToken);
     const organization = await this.organizations.findActiveByTenant(identity.tenantId);
-    if (!organization) throw new InvalidCredentialsError(NO_ORGANIZATION);
+    if (!organization) {
+      this.logger.warn(
+        `Login Microsoft: tenant ${identity.tenantId} sem organização ativa.`,
+      );
+      throw new InvalidCredentialsError(NO_ORGANIZATION);
+    }
 
     const user = await this.admins.findForMicrosoftLogin(organization, {
       id: identity.objectId,
       name: identity.name,
       email: identity.email,
     });
-    if (!user) throw new InvalidCredentialsError(NO_ACCESS);
+    if (!user) {
+      this.logger.warn(
+        `Login Microsoft: oid ${identity.objectId} sem acesso em "${organization.name}".`,
+      );
+      throw new InvalidCredentialsError(NO_ACCESS);
+    }
 
     return this.issueToken(user);
   }

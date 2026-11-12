@@ -41,6 +41,59 @@ describe('MicrosoftDirectory', () => {
 
   afterEach(() => fetchMock.mockRestore());
 
+  describe('lista da organização', () => {
+    const guest = {
+      id: 'aad-convidado',
+      displayName: 'Convidado',
+      mail: 'joao@outra.com',
+      userPrincipalName: 'joao_outra.com#EXT#@solo.onmicrosoft.com',
+    };
+    const room = {
+      id: 'aad-sala',
+      displayName: 'Sala 1',
+      mail: null,
+      userPrincipalName: null,
+    };
+
+    it('pede em ordem alfabética e tira convidados e contas sem e-mail', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ access_token: 'token-graph' }))
+        .mockResolvedValueOnce(json({ value: [graphUser, guest, room] }));
+
+      await expect(directory.listPeople('user-1', 'token-ms')).resolves.toEqual({
+        people: [{ id: 'aad-maria', name: 'Maria Silva', email: 'maria@empresa.com' }],
+        truncated: false,
+      });
+
+      const [url] = fetchMock.mock.calls[1] as [string];
+      const params = new URL(url).searchParams;
+      expect(params.get('$orderby')).toBe('displayName');
+      expect(params.get('$top')).toBe('999');
+    });
+
+    it('avisa quando a organização tem mais pessoas do que cabem numa página', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ access_token: 'token-graph' }))
+        .mockResolvedValueOnce(
+          json({
+            value: [graphUser],
+            '@odata.nextLink': 'https://graph.microsoft.com/…',
+          }),
+        );
+
+      await expect(directory.listPeople('user-1', 'token-ms')).resolves.toMatchObject({
+        truncated: true,
+      });
+    });
+
+    it('sem token Microsoft, não consulta nada', async () => {
+      await expect(directory.listPeople('user-1', undefined)).rejects.toBeInstanceOf(
+        InvalidInputError,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('troca o token e busca no Graph em nome do admin', async () => {
     fetchMock
       .mockResolvedValueOnce(json({ access_token: 'token-graph' }))
