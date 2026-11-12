@@ -1,0 +1,49 @@
+/**
+ * Valida as variáveis de ambiente quando a aplicação sobe (ConfigModule.forRoot({ validate })).
+ * Configuração errada falha JÁ na inicialização, e não no primeiro login ou no primeiro anúncio.
+ */
+const MIN_JWT_SECRET_BYTES = 32;
+
+const DEFAULTS = {
+  PORT: '3000',
+  CELEBRE_TIME_ZONE: 'America/Sao_Paulo',
+  CELEBRE_ANNOUNCEMENT_CRON: '0 0 9-18 * * *',
+  BOT_APP_TYPE: 'SingleTenant',
+  BOOTSTRAP_ADMIN_NAME: 'Administrador',
+};
+
+export function validateEnv(raw: Record<string, unknown>): Record<string, string> {
+  // `{ ...DEFAULTS, ...raw }`: o que vier do ambiente sobrescreve os padrões.
+  const env = { ...DEFAULTS, ...raw } as Record<string, string>;
+  const problems: string[] = [];
+
+  if (!env.DATABASE_URL) problems.push('DATABASE_URL é obrigatória.');
+
+  if (Buffer.byteLength(env.JWT_SECRET ?? '', 'utf8') < MIN_JWT_SECRET_BYTES) {
+    problems.push(
+      `JWT_SECRET deve ter pelo menos ${MIN_JWT_SECRET_BYTES} bytes. Gere com: ` +
+        `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`,
+    );
+  }
+
+  const credentialsKey = env.CREDENTIALS_ENCRYPTION_KEY;
+  if (
+    credentialsKey &&
+    Buffer.byteLength(credentialsKey, 'utf8') < MIN_JWT_SECRET_BYTES
+  ) {
+    problems.push(
+      `CREDENTIALS_ENCRYPTION_KEY deve ter pelo menos ${MIN_JWT_SECRET_BYTES} bytes (gere como o JWT_SECRET).`,
+    );
+  }
+
+  try {
+    new Intl.DateTimeFormat('pt-BR', { timeZone: env.CELEBRE_TIME_ZONE });
+  } catch {
+    problems.push(`CELEBRE_TIME_ZONE inválido: "${env.CELEBRE_TIME_ZONE}".`);
+  }
+
+  if (problems.length > 0) {
+    throw new Error(`Configuração inválida:\n- ${problems.join('\n- ')}`);
+  }
+  return env;
+}

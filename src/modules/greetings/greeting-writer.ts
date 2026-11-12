@@ -1,0 +1,128 @@
+/** Marcador que a IA escreve no lugar da pessoa. O código troca pela @menção (ou pelo nome). */
+export const PERSON_PLACEHOLDER = '{pessoa}';
+
+/** Para chamar a pessoa de novo, de forma próxima ("Parabéns, Diego!"). Vira texto simples, sem menção. */
+export const FIRST_NAME_PLACEHOLDER = '{primeiro_nome}';
+
+const MAX_FIRST_NAME_USES = 2;
+
+/** Alfabetos que não deveriam aparecer numa mensagem em português (emojis continuam valendo). */
+const FOREIGN_SCRIPT =
+  /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/u;
+
+/** O que a IA sabe sobre a data. O nome da pessoa NUNCA vai aqui: não sai do nosso servidor. */
+export interface GreetingRequest {
+  /** Ex.: "uma pessoa do time completa 6 anos de empresa" */
+  occasion: string;
+  /** true: o texto precisa ter {pessoa} (uma vez); false: não pode ter. */
+  mentionsPerson: boolean;
+  /** Fato que precisa aparecer igual no texto. Ex.: "6 anos" */
+  requiredText?: string;
+}
+
+export type GreetingLength = 'SHORT' | 'MEDIUM' | 'LONG';
+
+/**
+ * Tamanhos que o admin escolhe no painel.
+ * - prompt: o que pedimos à IA;
+ * - maxLength/maxLines: o limite que o código confere (com folga sobre o pedido,
+ *   porque a IA nem sempre conta caracteres com exatidão).
+ */
+export const GREETING_LENGTHS: Record<
+  GreetingLength,
+  { label: string; hint: string; prompt: string; maxLength: number; maxLines: number }
+> = {
+  SHORT: {
+    label: 'Curto',
+    hint: 'Uma frase, em uma linha.',
+    prompt: 'uma única frase, de até 200 caracteres, com no máximo 2 emojis',
+    maxLength: 280,
+    maxLines: 1,
+  },
+  MEDIUM: {
+    label: 'Médio',
+    hint: 'De 2 a 3 frases.',
+    prompt:
+      'de 2 a 3 frases, em até 3 linhas, com no máximo 400 caracteres e até 3 emojis',
+    maxLength: 520,
+    maxLines: 3,
+  },
+  LONG: {
+    label: 'Longo',
+    hint: 'Uma mensagem festiva de 4 a 6 linhas, que abre, celebra, deseja e convida o time.',
+    prompt:
+      'uma mensagem festiva de 4 a 6 linhas curtas, com no máximo 650 caracteres e até 4 emojis. ' +
+      'Comece com uma chamada animada, fale da ocasião, deseje algo especial e termine convidando o time a celebrar',
+    maxLength: 850,
+    maxLines: 7,
+  },
+};
+
+export const DEFAULT_GREETING_LENGTH: GreetingLength = 'LONG';
+
+/**
+ * Escreve a frase de parabéns. O card depende desta INTERFACE; quem fala com a IA é a
+ * implementação (Inversão de Dependência).
+ */
+export interface GreetingWriter {
+  /** @returns null quando não há frase utilizável: o card usa o texto fixo. Não lança erro. */
+  write(request: GreetingRequest): Promise<string | null>;
+}
+
+export const GREETING_WRITER = Symbol('GREETING_WRITER');
+
+/** Tira espaços nas pontas de cada linha e linhas vazias: "a\n\n  b " → "a\nb". */
+export function normalizeGreeting(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * O texto da IA vai direto para o canal, então só passa o que respeita as regras:
+ * tamanho, marcadores e fatos certos, e nada de menção, HTML, markdown ou link inventados.
+ */
+export function isUsableGreeting(
+  text: string,
+  request: GreetingRequest,
+  length: GreetingLength = 'SHORT',
+): boolean {
+  return greetingProblem(text, request, length) === null;
+}
+
+/** Igual a isUsableGreeting, mas diz QUAL regra falhou (vai para o log e para o painel). */
+export function greetingProblem(
+  text: string,
+  request: GreetingRequest,
+  length: GreetingLength = 'SHORT',
+): string | null {
+  const { maxLength, maxLines } = GREETING_LENGTHS[length];
+  if (!text) return 'veio vazia';
+  if (text.length > maxLength)
+    return `passou de ${maxLength} caracteres (${text.length})`;
+  const lines = text.split('\n').length;
+  if (lines > maxLines) return `passou de ${maxLines} linha(s) (${lines})`;
+  if (/[<>@]|https?:|www\.|\]\(/i.test(text)) return 'tem link, HTML ou @menção';
+  if (/\*\*|^#/m.test(text)) return 'tem markdown';
+  // Modelos às vezes "escorregam" para outro alfabeto no meio da frase (ex.: uma palavra em russo).
+  if (FOREIGN_SCRIPT.test(text)) return 'tem palavras em outro alfabeto';
+  // "tê-{primeiro_nome}" vira "tê-Maria": o marcador precisa ser uma palavra solta.
+  if (/[\p{L}-]\{(pessoa|primeiro_nome)\}/u.test(text))
+    return 'grudou um marcador em outra palavra';
+  if (request.requiredText && !text.includes(request.requiredText)) {
+    return `não tem o texto obrigatório "${request.requiredText}"`;
+  }
+
+  const mentions = text.split(PERSON_PLACEHOLDER).length - 1;
+  const firstNames = text.split(FIRST_NAME_PLACEHOLDER).length - 1;
+  if (!request.mentionsPerson) {
+    return mentions + firstNames === 0 ? null : 'citou uma pessoa numa data sem pessoa';
+  }
+  if (mentions !== 1) return `usou ${PERSON_PLACEHOLDER} ${mentions} vez(es), e não 1`;
+  if (firstNames > MAX_FIRST_NAME_USES) {
+    return `usou ${FIRST_NAME_PLACEHOLDER} ${firstNames} vezes (máximo ${MAX_FIRST_NAME_USES})`;
+  }
+  return null;
+}
