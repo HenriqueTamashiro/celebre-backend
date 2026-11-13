@@ -28,7 +28,7 @@ export interface OrganizationSummary {
   status: OrganizationStatus;
   createdAt: Date;
   users: number;
-  celebrations: number;
+  employees: number;
   channels: number;
   /** A empresa de quem está logado: não pode ser suspensa nem excluída por ele. */
   isCurrent: boolean;
@@ -77,7 +77,7 @@ export class PlatformService {
       orderBy: { name: 'asc' },
       // _count: o Prisma conta as linhas relacionadas na mesma consulta.
       include: {
-        _count: { select: { users: true, celebrations: true, channels: true } },
+        _count: { select: { users: true, employees: true, channels: true } },
       },
     });
     return organizations.map(({ _count, ...organization }) => ({
@@ -87,7 +87,7 @@ export class PlatformService {
       status: organization.status,
       createdAt: organization.createdAt,
       users: _count.users,
-      celebrations: _count.celebrations,
+      employees: _count.employees,
       channels: _count.channels,
       isCurrent: organization.id === actor.organizationId,
     }));
@@ -139,7 +139,7 @@ export class PlatformService {
       status: organization.status,
       createdAt: organization.createdAt,
       users: admin ? 1 : 0,
-      celebrations: 0,
+      employees: 0,
       channels: 0,
       isCurrent: false,
     };

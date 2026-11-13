@@ -1,14 +1,23 @@
 import { Module } from '@nestjs/common';
-import { MicrosoftModule } from '../microsoft/microsoft.module';
-import { CelebrationImporter } from './celebration-importer.service';
+import { ChannelsModule } from '../channels/channels.module';
+import { GreetingsModule } from '../greetings/greetings.module';
+import { AgendaController } from './agenda.controller';
 import { CelebrationAgenda } from './celebration-agenda.service';
-import { CelebrationsController } from './celebrations.controller';
-import { CelebrationsService } from './celebrations.service';
+import { CelebrationTemplatesService } from './celebration-templates.service';
+import { CelebrationsController, NoticesController } from './celebrations.controller';
+import { MessagePreviewService } from './message-preview.service';
+import { NoticesService } from './notices.service';
 
+/** Celebrações (modelos), anúncios (datas fixas) e a agenda que junta tudo com os funcionários. */
 @Module({
-  imports: [MicrosoftModule],
-  controllers: [CelebrationsController],
-  providers: [CelebrationsService, CelebrationAgenda, CelebrationImporter],
-  exports: [CelebrationsService, CelebrationAgenda],
+  imports: [ChannelsModule, GreetingsModule],
+  controllers: [CelebrationsController, NoticesController, AgendaController],
+  providers: [
+    CelebrationTemplatesService,
+    NoticesService,
+    CelebrationAgenda,
+    MessagePreviewService,
+  ],
+  exports: [CelebrationAgenda],
 })
 export class CelebrationsModule {}

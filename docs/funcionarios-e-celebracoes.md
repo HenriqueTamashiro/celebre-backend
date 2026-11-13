@@ -1,0 +1,99 @@
+# Funcionários, celebrações e agenda
+
+## A ideia
+
+Antes, cada data era cadastrada uma a uma: "aniversário da Maria, 15/03". Agora são três
+peças:
+
+| Peça | O que é | Exemplo |
+|---|---|---|
+| **Funcionário** | a pessoa e as datas dela | Beatriz Monteiro · nascimento 17/11/1993 · admissão 10/05/2021 · Hobby: fotografia |
+| **Celebração** | uma regra que vale para todos | "Aniversário": todo ano na Data de Nascimento, às 09:00, no canal Geral |
+| **Anúncio** | uma data sem pessoa | "Dia da Consciência Negra": todo 20/11, às 10:00 |
+
+A **Agenda** junta as três: para cada celebração ativa e cada funcionário que tem a data, calcula
+os dias em que ela acontece. O agendador publica o que é de hoje, no horário de cada uma.
+
+```text
+Funcionários ──┐
+               ├──► Agenda (ocorrências) ──► agendador (a cada 5 min) ──► Teams
+Celebrações ───┤
+Anúncios ──────┘
+```
+
+## Funcionários (`/funcionarios`)
+
+- Colunas fixas: **Nome**, **Data de Nascimento**, **Admissão**, **Cargo**. Também guardam e-mail
+  e o Object ID da Microsoft (o "@" ao lado do nome = será @mencionado).
+- **Colunas extras** criadas pelo admin, do tipo Texto (ex.: Hobby) ou Data (ex.: Data da promoção).
+  Cada coluna vira um marcador no texto (`{Hobby}`); as de data podem ser o "campo de data" de
+  uma celebração.
+- Datas: `17/11/1993`, ou `17/11` quando não se sabe o ano (só faz sentido no nascimento). A
+  Admissão precisa do ano.
+- Edita-se direto na tabela: ao sair do campo, só aquele valor é salvo.
+- Para encher a tabela: **Sincronizar com a Microsoft** ([sincronizacao-microsoft.md](sincronizacao-microsoft.md))
+  ou **Importar planilha**.
+- Apagar um funcionário que veio da Microsoft o coloca em `directory_sync_exclusion`: a
+  sincronização não o traz de volta.
+
+## Celebrações (`/celebracoes`)
+
+Quatro **padrão** são criadas sozinhas para cada empresa (podem ser editadas e pausadas, não excluídas):
+
+| Celebração | Regra | Campo | Situação inicial |
+|---|---|---|---|
+| 🎂 Aniversário | todo ano | Data de Nascimento | ativa |
+| 🏅 Anos de empresa | todo ano, a partir de 1 ano | Admissão | ativa |
+| 👋 Boas-vindas | uma vez, 0 dias depois | Admissão | ativa |
+| 🚀 Fim da experiência (90 dias) | uma vez, 90 dias depois | Admissão | pausada |
+
+Cada celebração tem:
+
+- **Quando postar:** regra (*todo ano na data* ou *uma vez, N dias depois*), campo de data,
+  "a partir de (anos)" e "só marcos" (ex.: `5, 10, 15`).
+- **Onde postar:** equipe e canal (ou todos os canais configurados) e o **horário**.
+- **Mensagem:** texto-base com marcadores.
+- **Estilo da IA** (cada celebração tem o seu): IA ligada ou desligada, tamanho da mensagem
+  (curto, médio, longo), tons sorteados a cada publicação e orientações. O botão
+  **Gerar exemplo com IA** mostra uma mensagem com o estilo que está na tela, sem salvar
+  (no máximo 10 por minuto, porque cada exemplo é pago).
+
+A aba **Inteligência artificial** ficou só com a conta: ligar/desligar, modelo e API key. O
+estilo que a empresa tinha lá foi copiado para cada celebração e anúncio pela migration
+`20261114000000_message_style`, e continua sendo o ponto de partida das celebrações novas.
+
+Marcadores: `{Nome}`, `{PrimeiroNome}`, `{Anos}`, `{Data}`, `{Data de Nascimento}` (sem o ano),
+`{Admissão}`, `{Cargo}` e as colunas extras. A idade nunca aparece: celebrações na Data de
+Nascimento não contam anos.
+
+## Anúncios (`/anuncios`)
+
+Datas que não dependem de funcionário: **todo ano** (dia/mês, com ano opcional para contar
+`{Anos}`) ou **uma vez só** (data completa). Também têm canal, horário, texto-base e IA.
+Marcadores: `{Título}`, `{Anos}`, `{Data}`.
+
+## Agenda (`/agenda`)
+
+Calendário de 5 semanas com tudo o que será (ou já foi) publicado. Clicar num item mostra o
+canal, a mensagem como sai no Teams, se a IA escreve na hora e o **prompt enviado à IA** (com o
+nome trocado por `{pessoa}`). Dá para copiar a mensagem e o prompt.
+
+## Horários
+
+O agendador roda a cada 5 minutos (`CELEBRE_ANNOUNCEMENT_CRON=0 */5 * * * *`) e publica o que é de
+hoje e já chegou no horário. Uma celebração das 09:00 sai entre 09:00 e 09:05. Se o servidor ficar
+fora do ar, o que é de hoje sai assim que ele voltar (no mesmo dia).
+
+## Migração dos dados antigos
+
+A migration `20261113010000_employees_and_templates`:
+
+- transforma aniversários e tempos de casa em funcionários, juntando a mesma pessoa (mesmo Object
+  ID, ou mesmo nome) numa linha só;
+- transforma datas especiais em anúncios anuais (a frase do admin continua; `{anos}` vira `{Anos}`);
+- apaga as tabelas `celebration` e `celebration_announcement`.
+
+O que não é levado: a frase personalizada e a mensagem extra de cada aniversário ou tempo de casa
+(agora o texto é da celebração, igual para todos), e o histórico do que já foi publicado. Por isso,
+no dia da migração, o que já saiu antes dela pode sair de novo: rode a migration fora do horário das
+publicações (ex.: à noite).

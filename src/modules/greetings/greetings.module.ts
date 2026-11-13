@@ -17,6 +17,6 @@ import { SecretBox } from './secret-box';
     ClaudeGreetingWriter,
     { provide: GREETING_WRITER, useExisting: ClaudeGreetingWriter },
   ],
-  exports: [GREETING_WRITER],
+  exports: [GREETING_WRITER, AiSettingsService, ClaudeGreetingWriter],
 })
 export class GreetingsModule {}

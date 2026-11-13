@@ -7,7 +7,10 @@ const MIN_JWT_SECRET_BYTES = 32;
 const DEFAULTS = {
   PORT: '3000',
   CELEBRE_TIME_ZONE: 'America/Sao_Paulo',
-  CELEBRE_ANNOUNCEMENT_CRON: '0 0 9-18 * * *',
+  // A cada 5 minutos: cada celebração sai no próprio horário (ex.: 09:00, 14:30).
+  CELEBRE_ANNOUNCEMENT_CRON: '0 */5 * * * *',
+  // 8h30: as datas novas da Microsoft já entram nos anúncios das 9h.
+  CELEBRE_DIRECTORY_SYNC_CRON: '0 30 8 * * *',
   BOT_APP_TYPE: 'SingleTenant',
   BOOTSTRAP_ADMIN_NAME: 'Administrador',
 };

@@ -17,8 +17,8 @@ export class WelcomeCard {
         text('**Para começar (administradores):**', { spacing: 'Medium' }),
         text(
           '1. No canal escolhido, escreva `@Celebre configurar canal`\n' +
-            '2. Cadastre as datas com `cadastrar`\n' +
-            '3. Pronto! Às 9h do dia, os parabéns aparecem no canal 🥳',
+            '2. No painel do Celebre, carregue os funcionários e ajuste as celebrações\n' +
+            '3. Pronto! No dia e no horário de cada celebração, os parabéns aparecem no canal 🥳',
         ),
       ],
       [

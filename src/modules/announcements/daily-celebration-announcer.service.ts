@@ -1,13 +1,14 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
+import type { Activity } from 'botbuilder';
 import type { AnnouncementChannel } from '@prisma/client';
 import { CronJob } from 'cron';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BusinessCalendar } from '../../shared/time/business-calendar.service';
 import { toUtcMidnight, type PlainDate } from '../../shared/time/plain-date';
-import type { Celebration } from '../celebrations/domain/celebration';
 import { CelebrationAgenda } from '../celebrations/celebration-agenda.service';
+import type { Occurrence } from '../celebrations/domain/occurrence';
 import { OrganizationsService } from '../organizations/organizations.service';
 import {
   AnnouncementChannelsService,
@@ -24,10 +25,11 @@ import {
 
 /** Resultado de uma rodada, usado no log e na resposta do comando "anunciar hoje". */
 export interface AnnouncementSummary {
+  /** Ocorrências que já chegaram no horário (ou todas, no "anunciar hoje"). */
   celebrations: number;
   channels: number;
   sent: number;
-  /** Já anunciado hoje ou sem o que anunciar. */
+  /** Já publicado hoje naquele canal. */
   skipped: number;
   /** Deu erro; a próxima rodada tenta de novo. */
   failed: number;
@@ -36,16 +38,14 @@ export interface AnnouncementSummary {
 type Outcome = 'sent' | 'skipped' | 'failed';
 
 /**
- * Publica os parabéns do dia nos canais de cada organização.
+ * Publica nos canais de cada organização o que a Agenda prevê para hoje, no horário de
+ * cada celebração.
  *
- * Fluxo de um 15/03 com o aniversário da Maria (empresa Solo) e 1 canal da Solo:
- *   cron (9h)          → announceAllOrganizations() → para cada empresa ACTIVE:
- *   announceToday("org-solo")
- *   BusinessCalendar   → hoje = 2026-03-15
- *   CelebrationAgenda  → [aniversário da Maria]      (só datas da Solo)
- *   ChannelsService    → [RH › Geral]                (só canais da Solo)
- *   já anunciado hoje? → não → monta card → messenger.send() → grava celebration_announcement
- *   cron (10h)         → já anunciado hoje? → sim → pula
+ * Fluxo de 17/11, com a Beatriz fazendo aniversário (celebração "Aniversário", 09:00, canal Geral):
+ *   cron (a cada 5 min)  → announceAllOrganizations() → para cada empresa ACTIVE:
+ *   09:00                → agenda de hoje = [Aniversário · Beatriz, 09:00]
+ *                          09:00 <= 09:00 → já publicado hoje no Geral? não → card → grava post
+ *   09:05                → já publicado? sim → pula
  */
 @Injectable()
 export class DailyCelebrationAnnouncer implements OnModuleInit {
@@ -64,7 +64,7 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
     private readonly scheduler: SchedulerRegistry,
   ) {}
 
-  /** Registra o cron com o horário e o fuso do .env (decorators não leem config em tempo de execução). */
+  /** Registra o cron com o intervalo e o fuso do .env (decorators não leem config em tempo de execução). */
   onModuleInit(): void {
     const job = CronJob.from({
       cronTime: this.config.getOrThrow<string>('CELEBRE_ANNOUNCEMENT_CRON'),
@@ -98,58 +98,77 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
   }
 
   /**
-   * Pode rodar a qualquer hora (ex.: comando "anunciar hoje"): por causa do registro
-   * de anúncios, nunca envia a mesma data duas vezes no mesmo dia e canal.
-   * Datas e canais vêm da MESMA organização: a data da empresa A nunca vai para o canal da B.
+   * Publica o que é de hoje e já chegou no horário. `force` (comando "anunciar hoje")
+   * publica tudo o que é de hoje, sem esperar o horário.
+   *
+   * Nunca envia a mesma coisa duas vezes no mesmo dia e canal (tabela post).
+   * Ocorrências e canais vêm da MESMA organização.
    */
-  async announceToday(organizationId: string): Promise<AnnouncementSummary> {
+  async announceToday(
+    organizationId: string,
+    { force = false }: { force?: boolean } = {},
+  ): Promise<AnnouncementSummary> {
     const today = this.calendar.today();
-    const [celebrations, channels] = await Promise.all([
-      this.agenda.celebrationsOn(organizationId, today),
+    const now = this.calendar.currentTime();
+    const [occurrences, channels] = await Promise.all([
+      this.agenda.occurrences(organizationId, today, today),
       this.channels.listAll(organizationId),
     ]);
+    const due = force ? occurrences : occurrences.filter((item) => item.time <= now);
     const summary: AnnouncementSummary = {
-      celebrations: celebrations.length,
+      celebrations: due.length,
       channels: channels.length,
       sent: 0,
       skipped: 0,
       failed: 0,
     };
 
-    for (const channel of channels) {
-      for (const celebration of celebrations) {
-        summary[await this.announce(celebration, channel, today)]++;
+    for (const occurrence of due) {
+      const targets = occurrence.channelId
+        ? channels.filter((channel) => channel.id === occurrence.channelId)
+        : channels;
+      // A mensagem é montada uma vez só (a IA não escreve um texto diferente por canal).
+      let message: Promise<Partial<Activity>> | undefined;
+      const messageOnce = () => (message ??= this.messageFactory.create(occurrence));
+      for (const channel of targets) {
+        summary[await this.announce(occurrence, channel, today, messageOnce)]++;
       }
     }
     return summary;
   }
 
   private async announce(
-    celebration: Celebration,
+    occurrence: Occurrence,
     channel: AnnouncementChannel,
     today: PlainDate,
+    message: () => Promise<Partial<Activity>>,
   ): Promise<Outcome> {
     const key = {
-      celebrationId: celebration.id,
+      subjectKey: occurrence.key,
       channelId: channel.id,
-      celebratedOn: toUtcMidnight(today),
+      occursOn: toUtcMidnight(today),
     };
-    const alreadyAnnounced = await this.prisma.celebrationAnnouncement.findUnique({
+    const alreadyPosted = await this.prisma.post.findUnique({
       where: { oncePerDay: key },
     });
-    if (alreadyAnnounced) return 'skipped';
-
-    const message = await this.messageFactory.create(celebration, today);
-    if (!message) return 'skipped';
+    if (alreadyPosted) return 'skipped';
 
     try {
-      await this.messenger.send(conversationReferenceOf(channel), message);
-      await this.prisma.celebrationAnnouncement.create({ data: key });
+      await this.messenger.send(conversationReferenceOf(channel), await message());
+      await this.prisma.post.create({
+        data: {
+          ...key,
+          organizationId: occurrence.organizationId,
+          templateId: occurrence.template?.id ?? null,
+          employeeId: occurrence.employee?.id ?? null,
+          noticeId: occurrence.notice?.id ?? null,
+        },
+      });
       return 'sent';
     } catch (error) {
       // Sem registro gravado: a próxima rodada do cron tenta de novo.
       this.logger.error(
-        `Falha ao anunciar celebration=${celebration.id} no canal=${channel.id}: ${String(error)}`,
+        `Falha ao publicar ${occurrence.key} no canal=${channel.id}: ${String(error)}`,
       );
       return 'failed';
     }

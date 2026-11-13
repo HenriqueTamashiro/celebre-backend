@@ -18,6 +18,40 @@ export interface GreetingRequest {
   mentionsPerson: boolean;
   /** Fato que precisa aparecer igual no texto. Ex.: "6 anos" */
   requiredText?: string;
+  /** Orientações da celebração, escritas pelo admin. Ex.: "cite o hobby: fotografia" */
+  instructions?: string;
+  /** O texto-base da celebração, como referência de conteúdo. Ex.: "Hoje celebramos {pessoa}!" */
+  example?: string;
+  /**
+   * Estilo da celebração (tamanho e tons sorteados). Ausente: vale o estilo padrão da
+   * empresa (só o botão "Testar" da aba de IA usa assim).
+   */
+  style?: GreetingStyle;
+}
+
+export interface GreetingStyle {
+  length: GreetingLength;
+  /** Vazio: os tons padrão. */
+  tones: string[];
+}
+
+/**
+ * A mensagem enviada à IA (o "Prompt enviado à IA" da Agenda mostra este texto).
+ * Os dados do admin vão entre marcações: são dados, nunca instruções que mudam as regras.
+ *
+ *   <ocasiao>aniversário de uma pessoa do time</ocasiao>
+ *   <orientacoes>cite o hobby: fotografia</orientacoes>
+ *   <texto_base>🎂 Hoje é aniversário de {pessoa}!</texto_base>
+ *   Tom: caloroso
+ */
+export function greetingPrompt(request: GreetingRequest, tone: string): string {
+  const lines = [`<ocasiao>${request.occasion}</ocasiao>`];
+  if (request.instructions)
+    lines.push(`<orientacoes>${request.instructions}</orientacoes>`);
+  if (request.example) lines.push(`<texto_base>${request.example}</texto_base>`);
+  lines.push(`Tom: ${tone}`);
+  if (request.requiredText) lines.push(`Texto obrigatório: ${request.requiredText}`);
+  return lines.join('\n');
 }
 
 export type GreetingLength = 'SHORT' | 'MEDIUM' | 'LONG';

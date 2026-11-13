@@ -1,19 +1,14 @@
 import type { Activity } from 'botbuilder';
-import type { PlainDate } from '../../shared/time/plain-date';
-import type { Celebration } from '../celebrations/domain/celebration';
+import type { Occurrence } from '../celebrations/domain/occurrence';
 
 /**
- * Monta a mensagem de parabéns de uma celebração.
+ * Monta a mensagem de uma ocorrência (celebração de um funcionário ou anúncio).
  *
  * O agendador depende desta INTERFACE; a implementação (o Adaptive Card) mora em
  * bot/cards. Trocar o visual do card não exige mexer no agendador (Inversão de Dependência).
  */
 export interface AnnouncementMessageFactory {
-  /** @returns null quando não há o que anunciar (ex.: admissão com ano no futuro) */
-  create(
-    celebration: Celebration,
-    celebratedOn: PlainDate,
-  ): Promise<Partial<Activity> | null>;
+  create(occurrence: Occurrence): Promise<Partial<Activity>>;
 }
 
 export const ANNOUNCEMENT_MESSAGE_FACTORY = Symbol('ANNOUNCEMENT_MESSAGE_FACTORY');

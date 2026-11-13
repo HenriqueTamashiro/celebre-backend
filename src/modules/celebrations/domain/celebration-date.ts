@@ -40,6 +40,52 @@ export class CelebrationDate {
     return CelebrationDate.of(date.day, date.month, keepYear ? date.year : null);
   }
 
+  /**
+   * Formato guardado no banco: "1990-03-15", ou "--03-15" sem ano (padrão ISO 8601).
+   * Vazio ou inválido → null.
+   */
+  static fromStorage(value: string | null | undefined): CelebrationDate | null {
+    const match = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(value?.trim() ?? '');
+    if (!match) return null;
+    const year = match[1] === '-' ? null : Number(match[1]);
+    return CelebrationDate.tryOf(Number(match[3]), Number(match[2]), year);
+  }
+
+  /** Como se digita: "15/03/1990" ou "15/03". Vazio ou inválido → null. */
+  static fromText(value: string | null | undefined): CelebrationDate | null {
+    const match = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/.exec(value?.trim() ?? '');
+    if (!match) return null;
+    return CelebrationDate.tryOf(
+      Number(match[1]),
+      Number(match[2]),
+      match[3] ? Number(match[3]) : null,
+    );
+  }
+
+  private static tryOf(day: number, month: number, year: number | null) {
+    return isValid(day, month, year) ? new CelebrationDate(day, month, year) : null;
+  }
+
+  /** "1990-03-15" ou "--03-15". */
+  toStorage(): string {
+    const year = this.year === null ? '-' : String(this.year).padStart(4, '0');
+    return `${year}-${pad(this.month)}-${pad(this.day)}`;
+  }
+
+  /** "15/03/1990" ou "15/03". */
+  toText(): string {
+    return this.year === null
+      ? this.toDayMonthText()
+      : `${this.toDayMonthText()}/${this.year}`;
+  }
+
+  /** A data completa; null quando o ano não é conhecido. */
+  toPlainDate(): PlainDate | null {
+    return this.year === null
+      ? null
+      : { year: this.year, month: this.month, day: this.day };
+  }
+
   /** Em que dia esta data cai no ano informado (aplica a regra do 29/02). */
   inYear(targetYear: number): PlainDate {
     const isLeapDay = this.day === 29 && this.month === 2;

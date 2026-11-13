@@ -2,7 +2,7 @@ import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common'
 import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { InvalidInputError, NotFoundError } from '../../shared/errors/domain-errors';
-import { MicrosoftDirectory } from './microsoft-directory.service';
+import { MicrosoftDirectory, toCalendarDate } from './microsoft-directory.service';
 import type { MicrosoftTokenVerifier } from './microsoft-token.verifier';
 
 describe('MicrosoftDirectory', () => {
@@ -257,5 +257,103 @@ describe('MicrosoftDirectory', () => {
     await expect(directory.getUser('user-1', 'token-ms', 'aad-x')).rejects.toBeInstanceOf(
       NotFoundError,
     );
+  });
+
+  describe('pessoas com datas (sincronização)', () => {
+    it('lê a data de contratação na lista e o aniversário num $batch; pula contas desativadas', async () => {
+      fetchMock
+        .mockResolvedValueOnce(json({ access_token: 'token-graph' }))
+        .mockResolvedValueOnce(
+          json({
+            value: [
+              {
+                ...graphUser,
+                accountEnabled: true,
+                employeeHireDate: '2020-02-10T03:00:00Z',
+              },
+              { ...graphUser, id: 'aad-off', accountEnabled: false },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          json({
+            responses: [
+              {
+                id: '0',
+                status: 200,
+                body: { id: 'aad-maria', birthday: '1990-03-14T23:00:00Z' },
+              },
+            ],
+          }),
+        );
+
+      const { people, limited } = await directory.listPeopleWithDates(
+        'user-1',
+        'token-ms',
+      );
+
+      expect(limited).toBe(false);
+      expect(people).toEqual([
+        expect.objectContaining({
+          id: 'aad-maria',
+          hireDate: { year: 2020, month: 2, day: 10 },
+          birthday: { year: 1990, month: 3, day: 15 },
+        }),
+      ]);
+      const [, , [batchUrl, batchInit]] = fetchMock.mock.calls as [string, RequestInit][];
+      expect(batchUrl).toContain('$batch');
+      expect(batchInit.body as string).toContain('/users/aad-maria?$select=id,birthday');
+    });
+
+    it('sem User.Read.All, cai para o perfil básico: só nome, e-mail e Object ID', async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          json(
+            { error: 'invalid_grant', error_description: 'AADSTS65001: consent' },
+            400,
+          ),
+        )
+        .mockResolvedValueOnce(json({ access_token: 'token-basico' }))
+        .mockResolvedValueOnce(json({ value: [graphUser] }));
+
+      const { people, limited } = await directory.listPeopleWithDates(
+        'user-1',
+        'token-ms',
+      );
+
+      expect(limited).toBe(true);
+      expect(people).toEqual([
+        expect.objectContaining({ id: 'aad-maria', hireDate: null, birthday: null }),
+      ]);
+      const scopes = (fetchMock.mock.calls as [string, RequestInit][])
+        .filter(([url]) => url.includes('/oauth2/'))
+        .map(([, init]) => new URLSearchParams(init.body as string).get('scope'));
+      expect(scopes).toEqual([
+        'https://graph.microsoft.com/User.Read.All',
+        'https://graph.microsoft.com/User.ReadBasic.All',
+      ]);
+    });
+
+    it('token Microsoft de outra pessoa não ganha plano B', async () => {
+      findUnique.mockResolvedValue({ ...ana, aadObjectId: 'aad-outra' });
+
+      await expect(
+        directory.listPeopleWithDates('user-1', 'token-ms'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('toCalendarDate', () => {
+    it.each([
+      ['2020-02-10T00:00:00Z', { year: 2020, month: 2, day: 10 }], // meia-noite UTC
+      ['2020-02-10T03:00:00Z', { year: 2020, month: 2, day: 10 }], // meia-noite em São Paulo
+      ['2020-02-09T23:00:00Z', { year: 2020, month: 2, day: 10 }], // meia-noite em Lisboa (UTC+1)
+      ['0001-01-01T00:00:00Z', null], // campo vazio no Entra
+      [null, null],
+      ['não é data', null],
+    ])('%p → %p', (value, expected) => {
+      expect(toCalendarDate(value)).toEqual(expected);
+    });
   });
 });

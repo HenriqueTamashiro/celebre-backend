@@ -8,38 +8,31 @@ import {
   type CardActionHandler,
 } from './card-actions/card-action-handler';
 import { CardActionRouter } from './card-actions/card-action-router.service';
-import { CelebrationFormReader } from './card-actions/celebration-form.reader';
-import { DeleteCelebrationAction } from './card-actions/delete-celebration.action';
 import { RunCommandAction } from './card-actions/run-command.action';
-import { SaveCelebrationAction } from './card-actions/save-celebration.action';
 import { CardsModule } from './cards/cards.module';
 import { CelebreBot } from './celebre.bot';
-import { AddCelebrationCommand } from './commands/add-celebration.command';
 import { AnnounceTodayCommand } from './commands/announce-today.command';
-import { CelebrationCommandParser } from './commands/celebration-command.parser';
 import { COMMAND_HANDLERS, type CommandHandler } from './commands/command-handler';
 import { CommandRouter } from './commands/command-router.service';
 import { ConfigureChannelCommand } from './commands/configure-channel.command';
 import { HelpCommand } from './commands/help.command';
-import { ListCelebrationsCommand } from './commands/list-celebrations.command';
-import { NewCelebrationFormCommand } from './commands/new-celebration-form.command';
 import { RemoveChannelCommand } from './commands/remove-channel.command';
 import { UpcomingCelebrationsCommand } from './commands/upcoming-celebrations.command';
 import { BotAdminPolicy } from './security/bot-admin-policy.service';
 
-/** A ordem importa: o primeiro comando cujo canHandle() for true é o escolhido. */
+/**
+ * O bot publica e responde consultas; o cadastro (funcionários, celebrações, anúncios)
+ * é feito no painel. A ordem importa: o primeiro comando cujo canHandle() for true é o escolhido.
+ */
 const COMMANDS = [
   HelpCommand,
-  ListCelebrationsCommand,
   UpcomingCelebrationsCommand,
-  NewCelebrationFormCommand,
-  AddCelebrationCommand,
   ConfigureChannelCommand,
   RemoveChannelCommand,
   AnnounceTodayCommand,
 ];
 
-const CARD_ACTIONS = [SaveCelebrationAction, DeleteCelebrationAction, RunCommandAction];
+const CARD_ACTIONS = [RunCommandAction];
 
 @Module({
   imports: [CelebrationsModule, ChannelsModule, AnnouncementsModule, CardsModule],
@@ -49,8 +42,6 @@ const CARD_ACTIONS = [SaveCelebrationAction, DeleteCelebrationAction, RunCommand
     BotAdminPolicy,
     CommandRouter,
     CardActionRouter,
-    CelebrationCommandParser,
-    CelebrationFormReader,
     ...COMMANDS,
     ...CARD_ACTIONS,
     /**

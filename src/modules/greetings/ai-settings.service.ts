@@ -220,7 +220,7 @@ function lengthOf(row: AiSettings | null): GreetingLength {
 }
 
 /** Tira espaços e repetidos. Igual ao padrão → [] (assim o padrão pode evoluir no código). */
-function normalizeTones(tones: string[]): string[] {
+export function normalizeTones(tones: string[]): string[] {
   const unique = [...new Set(tones.map((tone) => tone.trim()).filter(Boolean))];
   const isDefault =
     unique.length === DEFAULT_TONES.length &&

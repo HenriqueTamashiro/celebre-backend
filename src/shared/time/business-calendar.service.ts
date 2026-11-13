@@ -12,6 +12,7 @@ import type { PlainDate } from './plain-date';
 @Injectable()
 export class BusinessCalendar {
   private readonly formatter: Intl.DateTimeFormat;
+  private readonly timeFormatter: Intl.DateTimeFormat;
 
   constructor(
     config: ConfigService,
@@ -23,6 +24,25 @@ export class BusinessCalendar {
       month: '2-digit',
       day: '2-digit',
     });
+    this.timeFormatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: config.getOrThrow<string>('CELEBRE_TIME_ZONE'),
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23', // meia-noite é "00:00", nunca "24:00"
+    });
+  }
+
+  /**
+   * "Que horas são?" no fuso da empresa, como "HH:MM". Compara direto com o horário das
+   * celebrações: "09:00" <= "09:05" é true (texto com zeros à esquerda ordena como hora).
+   */
+  currentTime(): string {
+    const parts = Object.fromEntries(
+      this.timeFormatter
+        .formatToParts(this.clock.now())
+        .map((part) => [part.type, part.value]),
+    );
+    return `${parts.hour}:${parts.minute}`;
   }
 
   today(): PlainDate {

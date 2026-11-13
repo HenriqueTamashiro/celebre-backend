@@ -24,7 +24,9 @@ export class AnnounceTodayCommand implements CommandHandler {
 
   async handle(context: TurnContext): Promise<void> {
     await context.sendActivity(
-      describe(await this.announcer.announceToday(organizationIdOf(context))),
+      describe(
+        await this.announcer.announceToday(organizationIdOf(context), { force: true }),
+      ),
     );
   }
 }
@@ -33,6 +35,6 @@ function describe(summary: AnnouncementSummary): string {
   if (summary.channels === 0) {
     return 'Nenhum canal configurado. Num canal, escreva `@Celebre configurar canal`.';
   }
-  if (summary.celebrations === 0) return 'Nenhuma celebração hoje. 😴';
+  if (summary.celebrations === 0) return 'Nada programado para hoje. 😴';
   return `📣 Anúncios de hoje: **${summary.sent}** enviado(s), ${summary.skipped} já publicado(s), ${summary.failed} com erro.`;
 }

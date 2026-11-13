@@ -8,6 +8,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { BotModule } from './modules/bot/bot.module';
 import { CelebrationsModule } from './modules/celebrations/celebrations.module';
 import { ChannelsModule } from './modules/channels/channels.module';
+import { EmployeesModule } from './modules/employees/employees.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { TeamsModule } from './modules/teams/teams.module';
@@ -18,7 +19,8 @@ import { SharedModule } from './shared/shared.module';
 /**
  * Raiz da aplicação. Direção das dependências entre módulos:
  *
- *   bot ──► celebrations, channels, announcements ──► teams (infra, não conhece ninguém)
+ *   bot ──► celebrations (agenda), channels, announcements ──► teams (infra, não conhece ninguém)
+ *   employees ──► microsoft (sincronização com o Entra ID)
  */
 @Module({
   imports: [
@@ -33,6 +35,7 @@ import { SharedModule } from './shared/shared.module';
     PlatformModule,
     TeamsModule,
     AuthModule,
+    EmployeesModule,
     CelebrationsModule,
     ChannelsModule,
     AnnouncementsModule,

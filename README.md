@@ -11,15 +11,21 @@ O painel web fica em `../celebre-frontend`.
 ## 1. Um exemplo concreto
 
 1. A admin escreve `@Celebre configurar canal` no canal **RH › Geral**.
-2. No chat com o bot, ela escreve `cadastrar empresa 10/02/2020 João Souza`. Também pode cadastrar pelo painel web.
-3. Em **10/02/2026, às 9h**, aparece no canal: **"🏆 Hoje @João Souza completa 6 anos de empresa!"**
-4. O agendador roda de hora em hora até as 18h. Uma tabela registra o que já foi anunciado, então ele nunca repete.
+2. No painel, em **Funcionários**, ela clica em *Sincronizar com a Microsoft* (ou importa uma planilha). João Souza entra na tabela com a Admissão 10/02/2020.
+3. A celebração padrão **Anos de empresa** (todo ano na Admissão, a partir de 1 ano, às 09:00) já vale para ele, e para todo mundo que tem Admissão.
+4. Em **10/02/2026, às 9h**, aparece no canal: **"🏆 Hoje @João Souza completa 6 anos de empresa!"**
+5. O agendador roda a cada 5 minutos e publica cada celebração no horário dela. A tabela `post` registra o que já saiu, então ele nunca repete.
+
+O modelo, as regras e as telas estão em [docs/funcionarios-e-celebracoes.md](docs/funcionarios-e-celebracoes.md).
 
 ---
 
 > **Várias empresas:** o Celebre atende empresas diferentes, cada uma com os próprios dados.
 > Arquitetura em [docs/multiempresa.md](docs/multiempresa.md); passo a passo para
 > cadastrar uma empresa cliente em [docs/cadastro-de-empresa.md](docs/cadastro-de-empresa.md).
+
+> **Sem cadastro manual:** os funcionários (nome, cargo, nascimento, admissão) podem vir do
+> Microsoft Entra ID, na hora ou todo dia. Ver [docs/sincronizacao-microsoft.md](docs/sincronizacao-microsoft.md).
 
 ## 2. Como rodar
 
@@ -70,11 +76,13 @@ src/
 ├── config/                    validação do .env
 ├── prisma/                    PrismaService (cliente do banco)
 ├── database/prisma/           schema.prisma + migrations
-├── shared/                    erros de domínio, relógio, "que dia é hoje", PlainDate
+├── shared/                    erros de domínio, relógio, "que dia/hora é agora", PlainDate
 └── modules/
-    ├── celebrations/   ★ DOMÍNIO: regras das datas (domain/), cadastro, agenda, REST /celebrations
+    ├── employees/      funcionários, colunas extras, planilha, sincronização com a Microsoft
+    ├── celebrations/   ★ DOMÍNIO: regras (domain/), celebrações (modelos), anúncios, agenda
     ├── channels/       canais que recebem os parabéns, REST /channels
-    ├── announcements/  agendador diário (cron) + registro anti-duplicidade
+    ├── announcements/  agendador (cron) + registro anti-duplicidade (tabela post)
+    ├── greetings/      IA que escreve as mensagens
     ├── auth/           login JWT, guards (JwtAuthGuard, AdminGuard), admin inicial
     ├── teams/          INFRA: CloudAdapter do botbuilder (não sabe nada de celebrações)
     └── bot/            APLICAÇÃO Teams
@@ -87,40 +95,35 @@ src/
 
 ---
 
-## 4. Fluxo: cadastro rápido pelo chat
-
-**Entrada:** `cadastrar empresa 10/02/2020 João Souza`, digitado pela admin Ana.
+## 4. Fluxo: da tabela de funcionários ao canal
 
 ```text
-POST /api/messages  (corpo = Activity do Teams)
- → BotController.receive(@Req, @Res)
- → BotFrameworkAdapter.process()          valida o token do header Authorization
- → CelebreBot.onMessage
-     activity.value vazio ⇒ é texto, não clique
-     TurnContext.removeRecipientMention() → "cadastrar empresa 10/02/2020 João Souza"
- → CommandRouter.dispatch(CommandInput)
-     AddCelebrationCommand.canHandle()     → começa com "cadastrar " ✔
-     BotAdminPolicy.authorize()            → activity.from.aadObjectId está na lista ✔
- → AddCelebrationCommand.handle()
-     CelebrationCommandParser.parse()      regex → tipo, CelebrationDate.of(10, 2, 2020), nome
-     createCelebrationDetails()            regra: tempo de empresa exige ano ✔
-     CelebrationsService.create()          → prisma.celebration.create → INSERT
- → context.sendActivity("✅ Data cadastrada: 🏆 João Souza — 10/02")
+cron (a cada 5 min) → DailyCelebrationAnnouncer.announceToday(org)
+ → CelebrationAgenda.occurrences(org, hoje, hoje)
+     celebrações ativas × funcionários com a data   (occurrencesBetween: regra, anos, marcos)
+     + anúncios ativos (datas fixas e avisos)
+     → [Aniversário · Beatriz · 09:00 · canal Geral]
+ → horário chegou? (BusinessCalendar.currentTime() >= "09:00")
+ → já publicado hoje nesse canal? (tabela post, @@unique subjectKey+canal+dia)
+ → CelebrationAnnouncementCard.create(ocorrência)
+     IA ligada na celebração → GreetingWriter (texto-base como referência; nome vira {pessoa})
+     senão, ou se a IA falhar → texto-base com os marcadores preenchidos
+     {pessoa} → @menção (quando o funcionário tem Object ID)
+ → messenger.send(canal) → grava post
 ```
 
-Detalhes de sintaxe que aparecem nesse caminho:
+### Na API REST (só administradores)
 
-- **`@Req()` / `@Res()`** dão acesso ao request e ao response do Express. Quem escreve a resposta é o adapter do botbuilder, não o Nest.
-- **`const [, typeWord, day, month, year, name] = match`** é uma desestruturação de array. A vírgula inicial pula o índice 0, que é o texto inteiro casado pela regex.
-- **`{ ...input, title: ... }`** copia todas as propriedades de `input` e sobrescreve só `title`.
-
-### Na API REST
-
-| Rota | De onde vem o valor |
+| Rota | O que faz |
 |---|---|
-| `GET /celebrations/:id` | o `:` declara um segmento variável; `@Param('id', ParseUUIDPipe)` lê esse valor e responde 400 se não for UUID |
-| `GET /celebrations/upcoming?days=7` | `@Query('days', ParseIntPipe)` lê `days` da query string |
-| `POST /celebrations` | `@Body() dto: CelebrationRequestDto` converte o JSON do corpo; o `ValidationPipe` global valida e descarta campos extras (`whitelist`) |
+| `GET /employees` | `{ fields, employees }`: a tabela inteira |
+| `POST /employees` · `PATCH /employees/:id` · `DELETE /employees/:id` | cadastro e edição campo a campo |
+| `POST/PATCH/DELETE /employee-fields` | colunas extras (Texto ou Data) |
+| `POST /employees/import` | planilha (`{ dryRun, rows }`) |
+| `GET/PUT /directory-sync` · `POST /directory-sync/run` | sincronização com a Microsoft |
+| `GET/POST/PUT/DELETE /celebrations` | celebrações (modelos); as padrão não podem ser excluídas |
+| `GET/POST/PUT/DELETE /notices` | anúncios (datas fixas e avisos de um dia) |
+| `GET /agenda?from=&to=` · `GET /agenda/upcoming?days=` | o que será publicado, com a mensagem e o prompt da IA |
 | `GET /auth/me` | `@CurrentUserId()` lê o `sub` do JWT validado, e não um id enviado pelo cliente |
 
 ### Dados do cliente × dados confiáveis
@@ -129,8 +132,8 @@ Detalhes de sintaxe que aparecem nesse caminho:
 |---|---|
 | `activity.from.aadObjectId` (definido pelo Teams, token validado) | ✅ decide se é admin |
 | `activity.text` / `activity.value` (digitado ou clicado) | ❌ sempre validado |
-| `sub` do JWT (assinado com `JWT_SECRET`) | ✅ identifica o usuário da API |
-| corpo do `POST /celebrations` | ❌ `ValidationPipe` + `createCelebrationDetails` |
+| `sub` e `org` do JWT (assinado com `JWT_SECRET`) | ✅ identificam o usuário e a empresa |
+| corpo de qualquer `POST`/`PUT`/`PATCH` | ❌ `ValidationPipe` + validação do service (ex.: `employeeChanges`) |
 
 ### Login Microsoft do painel
 
@@ -149,15 +152,14 @@ Painel → login na Microsoft → token da Microsoft
 ### Importação por planilha
 
 ```text
-Painel lê o .xlsx → POST /celebrations/import { dryRun: true }  → prévia linha a linha
-                  → POST /celebrations/import { dryRun: false } → grava tudo junto
+Painel lê o .xlsx → POST /employees/import { dryRun: true }  → prévia linha a linha
+                  → POST /employees/import { dryRun: false } → grava tudo junto
 ```
 
-- **O servidor não recebe o arquivo**, só as linhas em JSON (no máximo 1000), validadas pelas mesmas regras do formulário.
+- **O servidor não recebe o arquivo**, só as linhas em JSON (no máximo 1000).
 - **Tudo ou nada:** com qualquer linha com erro, nada é gravado.
-- **Sem duplicar:** a mesma data (tipo + nome + dia/mês, sem diferenciar acento e maiúscula) é ignorada.
+- **Sem duplicar:** quem já está na tabela (mesmo e-mail, ou mesmo nome sem diferenciar acento e maiúscula) é ignorado.
 - **@menção pelo e-mail:** com o login Microsoft, cada e-mail é procurado no Graph. Sem ele, importa sem @menção.
-- **Aniversário:** o ano é descartado, porque a idade nunca é usada.
 
 ---
 
@@ -165,18 +167,20 @@ Painel lê o .xlsx → POST /celebrations/import { dryRun: true }  → prévia l
 
 O agendador é o `DailyCelebrationAnnouncer`:
 
-- **Quando roda:** o cron vem de `CELEBRE_ANNOUNCEMENT_CRON` (padrão: de hora em hora, das 9h às 18h), no fuso `CELEBRE_TIME_ZONE`.
+- **Quando roda:** o cron vem de `CELEBRE_ANNOUNCEMENT_CRON` (padrão: a cada 5 minutos), no fuso `CELEBRE_TIME_ZONE`. Cada celebração e cada anúncio sai no próprio horário.
 - **Por que não usa `@Cron(...)`:** o decorator é avaliado antes de o `.env` ser lido. Por isso o job é registrado em `onModuleInit` via `SchedulerRegistry`.
-- **Que dia é hoje:** vem de `BusinessCalendar.today()`, no fuso da empresa. Às 22h de 14/03 em São Paulo já é 15/03 em UTC.
-- **Como evita repetir:** antes de enviar, procura em `celebration_announcement` (`@@unique celebrationId+channelId+celebratedOn`). Se o envio falhar, não grava nada, e a próxima rodada tenta de novo.
+- **Que dia e hora são:** vêm de `BusinessCalendar.today()` e `currentTime()`, no fuso da empresa. Às 22h de 14/03 em São Paulo já é 15/03 em UTC.
+- **Como evita repetir:** antes de enviar, procura em `post` (`@@unique subjectKey+channelId+occursOn`). Se o envio falhar, não grava nada, e a próxima rodada tenta de novo.
+- **"anunciar hoje"** (comando do bot) publica tudo o que é de hoje, sem esperar o horário.
 
-### A frase dos parabéns
+### A mensagem
 
-Com `ANTHROPIC_API_KEY` no `.env`, a frase do card é escrita por IA (`modules/greetings`):
+Cada celebração tem um **texto-base** com marcadores (`{Nome}`, `{PrimeiroNome}`, `{Anos}`, `{Data}`, `{Cargo}` e as colunas extras, como `{Hobby}`) e pode usar a IA (`modules/greetings`):
 
-- **O nome da pessoa não é enviado.** A IA recebe só a ocasião e escreve `{pessoa}`; o código troca o marcador pelo nome ou pela @menção.
+- **O nome da pessoa não é enviado.** A IA recebe a ocasião, as instruções da celebração e o texto-base, com `{pessoa}` no lugar do nome; o código troca o marcador pela @menção.
+- **A idade nunca aparece:** celebrações na Data de Nascimento não contam anos.
 - **O texto é conferido** por `isUsableGreeting`: tamanho, marcador, anos corretos e nada de links, HTML ou menções.
-- **Plano B:** sem chave, com erro da API ou com frase fora das regras, o card usa o texto fixo. O anúncio sai do mesmo jeito.
+- **Plano B:** sem chave, com erro da API ou com frase fora das regras, sai o texto-base. O anúncio sai do mesmo jeito.
 
 #### Área de IA do painel (`/ia`)
 
@@ -188,9 +192,9 @@ Os admins configuram a IA sem mexer no servidor. A configuração fica numa linh
 | `PATCH /ai-settings` | Muda só os campos enviados: `enabled`, `model`, `instructions`, `tones`, `apiKey`, `removeApiKey`. |
 | `POST /ai-settings/test` | Gera uma frase de exemplo, sem publicar nada. No máximo 5 por minuto, porque cada teste é pago. |
 
-- **Ligar e desligar:** desligada, todos os cards usam o texto fixo.
+- **Ligar e desligar:** desligada, todas as mensagens usam o texto-base.
 - **Modelo:** Haiku 5.5 (padrão) ou Sonnet 5.5.
-- **Orientações e tons:** as orientações entram no prompt *depois* das regras fixas, como preferência de estilo; mesmo assim, `isUsableGreeting` descarta o que fugir das regras. A cada frase é sorteado um dos tons.
+- **Estilo (tamanho, orientações e tons):** fica em cada celebração e anúncio (`ai_length`, `ai_tones`, `ai_instructions`), não mais na aba de IA. As orientações entram no prompt como preferência; mesmo assim, `isUsableGreeting` descarta o que fugir das regras. A cada mensagem é sorteado um dos tons. `POST /celebrations/ai-preview` e `/notices/ai-preview` geram um exemplo com o estilo do formulário (10 por minuto).
 - **API key:** a do painel tem prioridade sobre a `ANTHROPIC_API_KEY` do `.env`. Ela é cifrada com AES-256-GCM usando `CREDENTIALS_ENCRYPTION_KEY`, que só existe no ambiente (quem copiar só o banco não lê a chave) e nunca volta para o painel. Se `CREDENTIALS_ENCRYPTION_KEY` mudar, a chave salva deixa de abrir: o painel avisa e passa a usar a do `.env` até a chave ser salva de novo.
 - **Situação:** cada chamada grava o último sucesso e o último erro, já traduzido. Por exemplo, "A conta da Anthropic está sem créditos".
 
@@ -200,8 +204,8 @@ Os admins configuram a IA sem mexer no servidor. A configuração fica numa linh
 
 | Princípio | Exemplo |
 |---|---|
-| **S**: responsabilidade única | `CelebrationsService` (cadastro) ≠ `CelebrationAgenda` (hoje/próximas); `JwtAuthGuard` (quem é) ≠ `AdminGuard` (pode?) |
-| **O**: aberto/fechado | Comando novo = nova classe na lista `COMMANDS` do `BotModule`; o `CommandRouter` não muda |
+| **S**: responsabilidade única | `EmployeesService` (cadastro) ≠ `CelebrationAgenda` (o que sai quando); `JwtAuthGuard` (quem é) ≠ `AdminGuard` (pode?) |
+| **O**: aberto/fechado | Celebração nova = uma linha em `celebration_template`, sem código; comando novo = nova classe na lista `COMMANDS` |
 | **L**: substituição | Qualquer `ConversationMessenger` serve ao agendador (nos testes, um `jest.fn()`) |
 | **I**: interfaces enxutas | `CommandHandler`, `CardActionHandler` e `AnnouncementMessageFactory` têm 1 ou 2 métodos |
 | **D**: inversão de dependência | O agendador recebe `@Inject(ANNOUNCEMENT_MESSAGE_FACTORY)`; o card concreto mora em `bot/cards` |
@@ -210,9 +214,7 @@ Os admins configuram a IA sem mexer no servidor. A configuração fica numa linh
 
 ## 7. Verificação feita
 
-- **38 testes Jest** passando: regras de data (29/02, próxima ocorrência, anos), validação, parser, cards, formulário e anunciador.
+- **Testes Jest** (`npm test`): regras de data e de ocorrência (anos, marcos, N dias depois, 29/02), marcadores e privacidade do nome na IA, sincronização com a Microsoft, agendador (horário, canal escolhido, não repetição).
 - **Lint** (ESLint + Prettier) limpo.
-- **Teste de ponta a ponta** com Postgres real e um Teams simulado:
-  - migração aplicada;
-  - login, permissões, validação e rate limit;
-  - fluxo completo do bot: boas-vindas, cadastro, configuração de canal, anúncio com @menção, não repetição e remoção.
+- **Migration** testada num banco descartável: aniversários e tempos de casa antigos viram funcionários (a mesma pessoa junta as duas datas); datas especiais viram anúncios.
+- **Teste de ponta a ponta** com Postgres real: servidor no ar, login, funcionários com coluna extra, celebrações padrão criadas sozinhas, celebração personalizada com horário próprio, anúncio, agenda com mensagem e prompt.

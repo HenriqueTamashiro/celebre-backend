@@ -20,6 +20,9 @@ const anOrganization = (id: string, tenantId: string): Organization => ({
   tenantId,
   status: OrganizationStatus.ACTIVE,
   createdAt: new Date(0),
+  directorySyncEnabled: false,
+  directorySyncedAt: null,
+  directorySyncError: null,
 });
 const solo = anOrganization(ORG_SOLO, SOLO_TENANT);
 const acme = anOrganization(ORG_ACME, ACME_TENANT);

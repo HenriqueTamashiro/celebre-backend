@@ -1,0 +1,164 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+import { CelebrationRule, NoticeRecurrence } from '@prisma/client';
+import { MAX_TONE_LENGTH, MAX_TONES } from '../../greetings/ai-models';
+import { GREETING_LENGTHS, type GreetingLength } from '../../greetings/greeting-writer';
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_MESSAGE = { message: 'Informe o horário no formato 09:00.' };
+const LENGTHS = Object.keys(GREETING_LENGTHS);
+
+/** Estilo da mensagem da IA, igual em celebrações e anúncios. */
+class MessageStyleDto {
+  @IsIn(LENGTHS, { message: 'Tamanho da mensagem inválido.' })
+  aiLength: GreetingLength;
+
+  /** Tons sorteados a cada mensagem. Vazio: os tons padrão. */
+  @IsArray()
+  @ArrayMaxSize(MAX_TONES, { message: `No máximo ${MAX_TONES} tons.` })
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(MAX_TONE_LENGTH, { each: true })
+  aiTones: string[];
+}
+
+/**
+ * Corpo de POST/PUT /celebrations. Exemplo ("Anos de empresa"):
+ * { "emoji": "🏅", "name": "Anos de empresa", "active": true, "rule": "ANNUAL",
+ *   "dateField": "hireDate", "minYears": 1, "milestones": [], "offsetDays": 0,
+ *   "channelId": null, "time": "09:00", "useAi": true, "aiInstructions": null,
+ *   "baseText": "🏆 Hoje {Nome} completa {Anos} de empresa!" }
+ */
+export class CelebrationTemplateDto extends MessageStyleDto {
+  @IsString()
+  @MinLength(1, { message: 'Escolha um emoji.' })
+  @MaxLength(16)
+  emoji: string;
+
+  @IsString()
+  @MinLength(1, { message: 'Informe o nome da celebração.' })
+  @MaxLength(100)
+  name: string;
+
+  @IsBoolean() active: boolean;
+
+  @IsEnum(CelebrationRule, { message: 'Regra inválida.' })
+  rule: CelebrationRule;
+
+  @IsString()
+  @MinLength(1, { message: 'Escolha o campo de data.' })
+  @MaxLength(64)
+  dateField: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  minYears: number;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(100, { each: true })
+  milestones: number[];
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(3650)
+  offsetDays: number;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Canal inválido.' })
+  channelId?: string | null;
+
+  @Matches(TIME, TIME_MESSAGE) time: string;
+
+  @IsBoolean() useAi: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  aiInstructions?: string | null;
+
+  @IsString()
+  @MinLength(1, { message: 'Escreva o texto-base.' })
+  @MaxLength(1000)
+  baseText: string;
+}
+
+/** Corpo de POST/PUT /notices (datas fixas e avisos avulsos). */
+export class NoticeDto extends MessageStyleDto {
+  @IsString()
+  @MinLength(1, { message: 'Escolha um emoji.' })
+  @MaxLength(16)
+  emoji: string;
+
+  @IsString()
+  @MinLength(1, { message: 'Informe o título.' })
+  @MaxLength(150)
+  title: string;
+
+  @IsBoolean() active: boolean;
+
+  @IsEnum(NoticeRecurrence, { message: 'Recorrência inválida.' })
+  recurrence: NoticeRecurrence;
+
+  @IsInt() day: number;
+  @IsInt() month: number;
+  @IsOptional() @IsInt() year?: number | null;
+
+  @Matches(TIME, TIME_MESSAGE) time: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Canal inválido.' })
+  channelId?: string | null;
+
+  @IsBoolean() useAi: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  aiInstructions?: string | null;
+
+  @IsString()
+  @MinLength(1, { message: 'Escreva o texto.' })
+  @MaxLength(1000)
+  baseText: string;
+}
+
+/**
+ * Corpo de POST /celebrations/ai-preview e /notices/ai-preview: o formulário como está
+ * (mesmo sem salvar) e os valores de exemplo de uma pessoa.
+ * Ex.: { "name": "Aniversário + hobby", "preset": null, "baseText": "Feliz aniversário, {Nome}!",
+ *        "aiInstructions": "cite o hobby", "aiLength": "SHORT", "aiTones": [],
+ *        "values": { "Nome": "Beatriz Monteiro", "Hobby": "fotografia" }, "years": null }
+ */
+export class AiPreviewDto extends MessageStyleDto {
+  /** Nome da celebração ou título do anúncio. */
+  @IsString() @MinLength(1) @MaxLength(150) name: string;
+  @IsOptional() @IsString() @MaxLength(32) preset?: string | null;
+  @IsString() @MaxLength(1000) baseText: string;
+  @IsOptional() @IsString() @MaxLength(500) aiInstructions?: string | null;
+  /** Valores dos marcadores. Vêm do cliente: o controller limita tamanho e quantidade. */
+  @IsObject() values: Record<string, string>;
+  @IsOptional() @IsInt() @Min(0) @Max(200) years?: number | null;
+}

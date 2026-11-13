@@ -1,79 +1,257 @@
 import { Injectable } from '@nestjs/common';
+import {
+  CelebrationRule,
+  NoticeRecurrence,
+  type CelebrationTemplate,
+  type Employee,
+  type EmployeeField,
+  type Notice,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  addDays,
   compareDates,
+  toIsoDate,
   toUtcMidnight,
   type PlainDate,
 } from '../../shared/time/plain-date';
 import {
-  dateOf,
-  displayNameOf,
-  type Celebration,
-  type UpcomingCelebration,
-} from './domain/celebration';
+  BIRTH_DATE,
+  dateOfField,
+  employeeValues,
+  firstNameOf,
+} from '../employees/domain/employee-fields';
+import { CelebrationTemplatesService } from './celebration-templates.service';
+import { CelebrationDate } from './domain/celebration-date';
+import {
+  occurrencesBetween,
+  type RuleHit,
+  type RuleSpec,
+} from './domain/celebration-rule';
+import {
+  fillPlaceholders,
+  styleOf,
+  yearsLabel,
+  type MessageSource,
+} from './domain/message';
+import { noticeKey, templateKey, type Occurrence } from './domain/occurrence';
+import { PRESET_OCCASIONS } from './domain/presets';
+
+/** Anúncio anual: todo ano no dia/mês. Aviso avulso: uma vez, no próprio dia. */
+const YEARLY: RuleSpec = {
+  rule: CelebrationRule.ANNUAL,
+  minYears: 0,
+  milestones: [],
+  offsetDays: 0,
+};
+const ONCE: RuleSpec = {
+  rule: CelebrationRule.AFTER_DAYS,
+  minYears: 0,
+  milestones: [],
+  offsetDays: 0,
+};
 
 /**
- * Perguntas de AGENDA: "o que celebramos hoje?" e "o que vem por aí?".
- * Separado do CelebrationsService (cadastro) porque muda por motivos diferentes.
+ * Responde "o que será publicado entre estas datas?" — base da Agenda, do "próximas" do
+ * bot e do agendador.
+ *
+ *   celebrações ativas × funcionários com a data  ─┐
+ *   anúncios ativos (datas fixas e avisos)        ─┴─→ ocorrências, em ordem de dia e horário
+ *
+ * Calcula em memória: simples e rápido para as centenas de pessoas de uma empresa.
  */
 @Injectable()
 export class CelebrationAgenda {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly templates: CelebrationTemplatesService,
+  ) {}
 
-  /**
-   * Busca pelo mês e filtra com `occursOn`, que conhece a regra do 29/02:
-   * em 28/02 de ano não bissexto, quem nasceu em 29/02 também aparece.
-   */
-  async celebrationsOn(organizationId: string, date: PlainDate): Promise<Celebration[]> {
-    const ofMonth = await this.prisma.celebration.findMany({
-      where: { organizationId, month: date.month },
-      orderBy: { day: 'asc' },
-    });
-    return ofMonth.filter((celebration) => dateOf(celebration).occursOn(date));
-  }
-
-  /**
-   * Quais celebrações já foram publicadas em `date`, e quando (o primeiro envio, em
-   * qualquer canal). Lê a mesma tabela que o agendador usa para não repetir anúncios.
-   *
-   * Ex.: Map { "5c47b2df-..." → 2026-11-09T16:00:01Z }
-   */
-  async announcedOn(organizationId: string, date: PlainDate): Promise<Map<string, Date>> {
-    const sent = await this.prisma.celebrationAnnouncement.findMany({
-      // `celebration: { organizationId }` filtra pela tabela relacionada (um JOIN).
-      where: { celebratedOn: toUtcMidnight(date), celebration: { organizationId } },
-      orderBy: { sentAt: 'asc' },
-      select: { celebrationId: true, sentAt: true },
-    });
-    const firstSent = new Map<string, Date>();
-    for (const { celebrationId, sentAt } of sent) {
-      if (!firstSent.has(celebrationId)) firstSent.set(celebrationId, sentAt);
-    }
-    return firstSent;
-  }
-
-  /**
-   * De `from` até `from + days` (inclusive), da mais próxima para a mais distante.
-   * Calcula em memória: simples e rápido para as centenas de datas de uma empresa.
-   */
-  async upcoming(
+  async occurrences(
     organizationId: string,
     from: PlainDate,
-    days: number,
-  ): Promise<UpcomingCelebration[]> {
-    const until = addDays(from, days);
-    const all = await this.prisma.celebration.findMany({ where: { organizationId } });
-    return all
-      .map((celebration) => ({
-        celebration,
-        date: dateOf(celebration).nextOccurrence(from),
-      }))
-      .filter((item) => compareDates(item.date, until) <= 0)
-      .sort(
-        (a, b) =>
-          compareDates(a.date, b.date) ||
-          displayNameOf(a.celebration).localeCompare(displayNameOf(b.celebration)),
-      );
+    to: PlainDate,
+  ): Promise<Occurrence[]> {
+    await this.templates.ensureDefaults(organizationId);
+    const [templates, employees, fields, notices] = await Promise.all([
+      this.prisma.celebrationTemplate.findMany({
+        where: { organizationId, active: true },
+      }),
+      this.prisma.employee.findMany({ where: { organizationId } }),
+      this.prisma.employeeField.findMany({ where: { organizationId } }),
+      this.prisma.notice.findMany({ where: { organizationId, active: true } }),
+    ]);
+
+    const result: Occurrence[] = [];
+    for (const template of templates) {
+      for (const employee of employees) {
+        const date = dateOfField(employee, template.dateField);
+        if (!date) continue;
+        for (const hit of occurrencesBetween(template, date, from, to)) {
+          result.push(ofTemplate(template, employee, fields, hit));
+        }
+      }
+    }
+    for (const notice of notices) {
+      const date = CelebrationDate.of(notice.day, notice.month, notice.year);
+      const spec = notice.recurrence === NoticeRecurrence.ONCE ? ONCE : YEARLY;
+      for (const hit of occurrencesBetween(spec, date, from, to)) {
+        result.push(ofNotice(notice, hit));
+      }
+    }
+
+    return result.sort(
+      (a, b) =>
+        compareDates(a.date, b.date) ||
+        a.time.localeCompare(b.time) ||
+        a.label.localeCompare(b.label),
+    );
   }
+
+  /**
+   * O que já saiu no Teams entre as datas, e quando (o primeiro envio, em qualquer canal).
+   * Chave: "<ocorrência>|<dia>". Ex.: "t:5c47…:9a1e…|2026-11-17" → 2026-11-17T12:00:01Z
+   */
+  async postedBetween(
+    organizationId: string,
+    from: PlainDate,
+    to: PlainDate,
+  ): Promise<Map<string, Date>> {
+    const posts = await this.prisma.post.findMany({
+      where: {
+        organizationId,
+        occursOn: { gte: toUtcMidnight(from), lte: toUtcMidnight(to) },
+      },
+      orderBy: { sentAt: 'asc' },
+      select: { subjectKey: true, occursOn: true, sentAt: true },
+    });
+    const first = new Map<string, Date>();
+    for (const post of posts) {
+      const key = postedKey(post.subjectKey, post.occursOn.toISOString().slice(0, 10));
+      if (!first.has(key)) first.set(key, post.sentAt);
+    }
+    return first;
+  }
+}
+
+export function postedKey(subjectKey: string, isoDate: string): string {
+  return `${subjectKey}|${isoDate}`;
+}
+
+export function postedKeyOf(occurrence: Occurrence): string {
+  return postedKey(occurrence.key, toIsoDate(occurrence.date));
+}
+
+function ofTemplate(
+  template: CelebrationTemplate,
+  employee: Employee,
+  fields: EmployeeField[],
+  hit: RuleHit,
+): Occurrence {
+  // A idade nunca aparece: celebrações na Data de Nascimento não contam anos.
+  const years = template.dateField === BIRTH_DATE ? null : hit.years;
+  const values = {
+    ...employeeValues(employee, fields),
+    Anos: years === null ? '' : yearsLabel(years),
+    Data: CelebrationDate.fromPlainDate(hit.date, false).toDayMonthText(),
+  };
+  return {
+    key: templateKey(template.id, employee.id),
+    organizationId: template.organizationId,
+    date: hit.date,
+    time: template.time,
+    kind: 'celebration',
+    emoji: template.emoji,
+    title: template.name,
+    label: firstNameOf(employee.name),
+    years,
+    channelId: template.channelId,
+    template,
+    employee,
+    notice: null,
+    message: templateMessage(
+      template,
+      values,
+      { name: employee.name, aadObjectId: employee.aadObjectId },
+      years,
+    ),
+  };
+}
+
+/** As partes de uma celebração que decidem a mensagem (também vale para um formulário não salvo). */
+export type TemplateMessageFields = Pick<
+  CelebrationTemplate,
+  'preset' | 'name' | 'baseText' | 'useAi' | 'aiInstructions' | 'aiLength' | 'aiTones'
+>;
+
+/**
+ * A mensagem de uma celebração para uma pessoa. A IA entende as padrão por uma frase
+ * pronta (PRESET_OCCASIONS); as personalizadas, pelo nome dado pelo admin.
+ */
+export function templateMessage(
+  template: TemplateMessageFields,
+  values: Record<string, string>,
+  person: MessageSource['person'],
+  years: number | null,
+): MessageSource {
+  const occasion = template.preset
+    ? fillPlaceholders(PRESET_OCCASIONS[template.preset] ?? template.name, values)
+    : `${template.name}, de uma pessoa do time${years ? ` (${yearsLabel(years)})` : ''}`;
+  return {
+    baseText: template.baseText,
+    useAi: template.useAi,
+    aiInstructions: template.aiInstructions,
+    values,
+    person,
+    occasion,
+    requiredText: years ? yearsLabel(years) : null,
+    style: styleOf(template),
+  };
+}
+
+export type NoticeMessageFields = Pick<
+  Notice,
+  'title' | 'baseText' | 'useAi' | 'aiInstructions' | 'aiLength' | 'aiTones'
+>;
+
+/** A mensagem de um anúncio (sem pessoa). */
+export function noticeMessage(
+  notice: NoticeMessageFields,
+  values: Record<string, string>,
+  years: number | null,
+): MessageSource {
+  return {
+    baseText: notice.baseText,
+    useAi: notice.useAi,
+    aiInstructions: notice.aiInstructions,
+    values,
+    person: null,
+    occasion: years ? `${yearsLabel(years)} de ${notice.title}` : notice.title,
+    requiredText: years ? yearsLabel(years) : null,
+    style: styleOf(notice),
+  };
+}
+
+function ofNotice(notice: Notice, hit: RuleHit): Occurrence {
+  const years = hit.years && hit.years > 0 ? hit.years : null;
+  const values = {
+    Título: notice.title,
+    Anos: years === null ? '' : yearsLabel(years),
+    Data: CelebrationDate.fromPlainDate(hit.date, false).toDayMonthText(),
+  };
+  return {
+    key: noticeKey(notice.id),
+    organizationId: notice.organizationId,
+    date: hit.date,
+    time: notice.time,
+    kind: 'notice',
+    emoji: notice.emoji,
+    title: notice.title,
+    label: notice.title,
+    years,
+    channelId: notice.channelId,
+    template: null,
+    employee: null,
+    notice,
+    message: noticeMessage(notice, values, years),
+  };
 }

@@ -290,18 +290,17 @@ function main() {
   print();
   print(`CLI: ${devtunnel}`);
   print(`Porta local: ${port}`);
-  print(`Endpoint do bot: https://<url-do-tunnel>${endpointPath}`);
-  print();
-  print(`Use a URL impressa pelo devtunnel e adicione '${endpointPath}'.`);
-  print('Configure esse valor como Messaging endpoint do bot no Azure/Bot Framework.');
-  print();
-  print('Exemplo:');
-  print(`  https://abc123.brs.devtunnels.ms${endpointPath}`);
   print();
 
   ensureLoggedIn(devtunnel);
 
   const tunnelId = resolveTunnelId(devtunnel);
+  // A URL pública leva a PORTA: "sneaky-chair-2lpw6pb.brs" → https://sneaky-chair-2lpw6pb-3000.brs.devtunnels.ms
+  // Sem o "-3000", o túnel responde 404 e o Teams nunca chega ao Celebre.
+  const [name, ...region] = tunnelId.split('.');
+  print('Messaging endpoint do bot no Azure (Bot → Configuração), exatamente assim:');
+  print(`  https://${name}-${port}.${region.join('.')}.devtunnels.ms${endpointPath}`);
+  print();
   ensurePort(devtunnel, tunnelId);
   hostTunnel(devtunnel, tunnelId);
 }

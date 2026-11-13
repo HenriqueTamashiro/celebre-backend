@@ -107,7 +107,9 @@ Administrador de Aplicativos ou Administrador de Aplicativos de Nuvem na Acme.
 O consentimento é o que libera, para a Acme:
 
 - a lista de pessoas e as fotos no formulário de celebração;
-- a busca em "Administradores".
+- a busca em "Administradores";
+- a sincronização de aniversários e tempo de casa com a Microsoft
+  ([sincronizacao-microsoft.md](sincronizacao-microsoft.md)).
 
 Sem ele, o login pode até funcionar (depende da política da Acme), mas a lista de pessoas
 responde **"Falta consentimento para a permissão User.ReadBasic.All"**.

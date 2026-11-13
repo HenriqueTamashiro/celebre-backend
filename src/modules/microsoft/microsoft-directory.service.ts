@@ -7,11 +7,23 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvalidInputError, NotFoundError } from '../../shared/errors/domain-errors';
+import type { PlainDate } from '../../shared/time/plain-date';
 import { MicrosoftTokenVerifier } from './microsoft-token.verifier';
 
 const GRAPH_SCOPE = 'https://graph.microsoft.com/User.ReadBasic.All';
+/** Data de contratação e aniversário não fazem parte do "perfil básico". */
+const DATES_SCOPE = 'https://graph.microsoft.com/User.Read.All';
+/** Token do PRÓPRIO app (sem ninguém logado): vale o que o admin do tenant consentiu. */
+const APP_SCOPE = 'https://graph.microsoft.com/.default';
 const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
 const USER_FIELDS = 'id,displayName,mail,userPrincipalName';
+const DATES_FIELDS = `${USER_FIELDS},accountEnabled,employeeHireDate,jobTitle`;
+/** Teto da sincronização: 5 páginas de 999. */
+const MAX_SYNC_PEOPLE = 5000;
+/** $batch de aniversários ao mesmo tempo (cada um com até 20 pessoas). */
+const BIRTHDAY_BATCH_CONCURRENCY = 3;
+/** O Graph devolve "0001-01-01T00:00:00Z" quando a data não foi preenchida. */
+const MIN_YEAR = 1900;
 const MAX_RESULTS = '10';
 /** Máximo que o Graph devolve numa página de /users. */
 const MAX_PEOPLE = 999;
@@ -36,11 +48,33 @@ export interface DirectoryPeople {
   truncated: boolean;
 }
 
+/**
+ * Uma pessoa com as datas que o Entra ID conhece. null: o campo não está preenchido.
+ * Ex.: { name: "Maria", hireDate: { year: 2020, month: 2, day: 10 }, birthday: null, jobTitle: "Analista" }
+ */
+export interface DirectoryPersonDates extends DirectoryUser {
+  hireDate: PlainDate | null;
+  jobTitle: string | null;
+  birthday: PlainDate | null;
+}
+
+/**
+ * `limited`: a empresa ainda não liberou User.Read.All. Vieram só nome, e-mail e Object ID;
+ * cargo, nascimento e admissão ficam null.
+ */
+export interface DirectoryPeopleWithDates {
+  people: DirectoryPersonDates[];
+  limited: boolean;
+}
+
 interface GraphUser {
   id: string;
   displayName: string | null;
   mail: string | null;
   userPrincipalName: string | null;
+  accountEnabled?: boolean | null;
+  employeeHireDate?: string | null;
+  jobTitle?: string | null;
 }
 
 /**
@@ -199,6 +233,143 @@ export class MicrosoftDirectory {
   }
 
   /**
+   * Pessoas e datas, com o login do admin (botão "Buscar na Microsoft" do painel).
+   * Exige a permissão DELEGADA User.Read.All consentida no tenant da empresa.
+   */
+  async listPeopleWithDates(
+    userId: string,
+    microsoftToken: string | undefined,
+  ): Promise<DirectoryPeopleWithDates> {
+    try {
+      const graphToken = await this.graphTokenFor(userId, microsoftToken, DATES_SCOPE);
+      return { people: await this.peopleWithDates(graphToken), limited: false };
+    } catch (error) {
+      // Token de outra pessoa/empresa: não há plano B, é recusa de segurança.
+      if (error instanceof ForbiddenException) throw error;
+      this.logger.warn(
+        `Sem User.Read.All (${error instanceof Error ? error.message : String(error)}). ` +
+          'Sincronizando só nome e e-mail, com User.ReadBasic.All.',
+      );
+    }
+    // Plano B: o "perfil básico" (a mesma permissão da lista de pessoas do formulário).
+    // Traz nome, e-mail e o Object ID (para a @menção); cargo e datas ficam vazios.
+    const graphToken = await this.graphTokenFor(userId, microsoftToken, GRAPH_SCOPE);
+    const users = await this.listAllUsers(graphToken, USER_FIELDS);
+    return {
+      people: users.filter(isPerson).map((user) => ({
+        ...toDirectoryUser(user),
+        hireDate: null,
+        jobTitle: null,
+        birthday: null,
+      })),
+      limited: true,
+    };
+  }
+
+  /**
+   * Pessoas e datas SEM ninguém logado (sincronização diária), com o token do próprio app
+   * no tenant da empresa. Exige a permissão de APLICATIVO User.Read.All consentida lá.
+   */
+  async listPeopleWithDatesOfTenant(tenantId: string): Promise<DirectoryPeopleWithDates> {
+    const people = await this.peopleWithDates(await this.appTokenFor(tenantId));
+    return { people, limited: false };
+  }
+
+  /**
+   *   GET /users?$select=…,accountEnabled,employeeHireDate   (todas as páginas)
+   *   POST /$batch  GET /users/{id}?$select=id,birthday      (20 por vez)
+   *
+   * O aniversário só sai na consulta de UMA pessoa (o Graph não o devolve na lista), por
+   * isso o $batch. Ficam de fora contas desativadas, convidados e contas sem e-mail.
+   */
+  private async peopleWithDates(graphToken: string): Promise<DirectoryPersonDates[]> {
+    const users = (await this.listAllUsers(graphToken, DATES_FIELDS)).filter(
+      (user) => user.accountEnabled !== false && isPerson(user),
+    );
+    const birthdays = await this.birthdaysOf(
+      graphToken,
+      users.map((user) => user.id),
+    );
+    return users.map((user) => ({
+      ...toDirectoryUser(user),
+      hireDate: toCalendarDate(user.employeeHireDate),
+      jobTitle: user.jobTitle?.trim() || null,
+      birthday: birthdays.get(user.id) ?? null,
+    }));
+  }
+
+  private async listAllUsers(graphToken: string, fields: string): Promise<GraphUser[]> {
+    const query = new URLSearchParams({
+      $select: fields,
+      $top: String(MAX_PEOPLE),
+    });
+    let url: string | undefined = `${GRAPH_URL}/users?${query.toString()}`;
+    const users: GraphUser[] = [];
+
+    while (url && users.length < MAX_SYNC_PEOPLE) {
+      const response = await this.fetchMicrosoft(url, {
+        headers: { Authorization: `Bearer ${graphToken}` },
+      });
+      if (response.status === 403) throw this.permissionMissing();
+      if (!response.ok) throw this.unavailable(`datas: HTTP ${response.status}`);
+
+      const body = (await response.json()) as {
+        value: GraphUser[];
+        '@odata.nextLink'?: string;
+      };
+      users.push(...body.value);
+      // O próximo link vem do Graph; mesmo assim, o token só segue para o próprio Graph.
+      const next = body['@odata.nextLink'];
+      url = next?.startsWith(`${GRAPH_URL}/`) ? next : undefined;
+    }
+    return users.slice(0, MAX_SYNC_PEOPLE);
+  }
+
+  /** Quem não tem aniversário preenchido (ou deu erro no Graph) fica fora do Map. */
+  private async birthdaysOf(
+    graphToken: string,
+    ids: string[],
+  ): Promise<Map<string, PlainDate>> {
+    const chunks: string[][] = [];
+    for (let start = 0; start < ids.length; start += MAX_PHOTOS_PER_REQUEST) {
+      chunks.push(ids.slice(start, start + MAX_PHOTOS_PER_REQUEST));
+    }
+
+    const birthdays = new Map<string, PlainDate>();
+    const worker = async () => {
+      for (let chunk = chunks.shift(); chunk; chunk = chunks.shift()) {
+        const response = await this.fetchMicrosoft(`${GRAPH_URL}/$batch`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${graphToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            requests: chunk.map((id, index) => ({
+              id: String(index),
+              method: 'GET',
+              url: `/users/${encodeURIComponent(id)}?$select=id,birthday`,
+            })),
+          }),
+        });
+        if (!response.ok) throw this.unavailable(`aniversários: HTTP ${response.status}`);
+
+        const { responses } = (await response.json()) as {
+          responses: GraphBatchResponse[];
+        };
+        for (const item of responses) {
+          const id = chunk[Number(item.id)];
+          const body = item.body as { birthday?: string | null } | undefined;
+          const birthday = item.status === 200 ? toCalendarDate(body?.birthday) : null;
+          if (id && birthday) birthdays.set(id, birthday);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: BIRTHDAY_BATCH_CONCURRENCY }, worker));
+    return birthdays;
+  }
+
+  /**
    * E-mail → pessoa, para a planilha. Uma troca de token só, e no máximo
    * EMAIL_LOOKUP_CONCURRENCY consultas ao mesmo tempo, para não sobrecarregar o Graph.
    * @returns só os e-mails encontrados, já em minúsculas
@@ -243,6 +414,7 @@ export class MicrosoftDirectory {
   private async graphTokenFor(
     userId: string,
     microsoftToken: string | undefined,
+    scope: string = GRAPH_SCOPE,
   ): Promise<string> {
     if (!microsoftToken) {
       throw new InvalidInputError('Entre com a conta Microsoft para buscar pessoas.');
@@ -265,10 +437,34 @@ export class MicrosoftDirectory {
 
     // A troca acontece no tenant DA EMPRESA do usuário: o token do Graph que volta só
     // enxerga o diretório dela. Joana (Acme) nunca recebe um token que leia a Solo.
-    return this.exchangeOnBehalfOf(microsoftToken, user.organization.tenantId);
+    return this.exchangeOnBehalfOf(microsoftToken, user.organization.tenantId, scope);
   }
 
-  private async exchangeOnBehalfOf(assertion: string, tenantId: string): Promise<string> {
+  /** client_credentials: o app se identifica com o próprio segredo, no tenant da empresa. */
+  private async appTokenFor(tenantId: string): Promise<string> {
+    const response = await this.fetchMicrosoft(
+      `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: this.config.get<string>('AZURE_AD_CLIENT_ID') ?? '',
+          client_secret: this.config.get<string>('AZURE_AD_CLIENT_SECRET') ?? '',
+          scope: APP_SCOPE,
+        }),
+      },
+    );
+    const body = (await response.json()) as { access_token?: string; error?: string };
+    if (body.access_token) return body.access_token;
+    throw this.unavailable(`client_credentials: ${body.error}`);
+  }
+
+  private async exchangeOnBehalfOf(
+    assertion: string,
+    tenantId: string,
+    scope: string,
+  ): Promise<string> {
     const response = await this.fetchMicrosoft(
       `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,
       {
@@ -279,7 +475,7 @@ export class MicrosoftDirectory {
           client_id: this.config.get<string>('AZURE_AD_CLIENT_ID') ?? '',
           client_secret: this.config.get<string>('AZURE_AD_CLIENT_SECRET') ?? '',
           assertion,
-          scope: GRAPH_SCOPE,
+          scope,
           requested_token_use: 'on_behalf_of',
         }),
       },
@@ -293,8 +489,9 @@ export class MicrosoftDirectory {
     if (body.access_token) return body.access_token;
 
     if (body.error_description?.includes(CONSENT_MISSING)) {
+      const permission = scope.split('/').pop();
       throw new InvalidInputError(
-        'Falta consentimento para a permissão User.ReadBasic.All. Peça a um administrador do tenant para aprovar.',
+        `Falta consentimento para a permissão ${permission}. Peça a um administrador do tenant para aprovar.`,
       );
     }
     throw this.unavailable(`on-behalf-of: ${body.error}`);
@@ -316,6 +513,13 @@ export class MicrosoftDirectory {
     } catch (error) {
       throw this.unavailable(String(error));
     }
+  }
+
+  /** 403 do Graph: o token veio, mas sem a permissão User.Read.All. */
+  private permissionMissing(): InvalidInputError {
+    return new InvalidInputError(
+      'A Microsoft recusou a leitura das datas: falta a permissão User.Read.All no tenant da empresa.',
+    );
   }
 
   /** O detalhe fica só no log, sem tokens; o cliente recebe uma mensagem genérica. */
@@ -342,6 +546,23 @@ interface GraphBatchResponse {
   status: number;
   headers?: Record<string, string>;
   body?: unknown;
+}
+
+/**
+ * "2020-02-10T03:00:00Z" → { 2020, 2, 10 }. O Entra guarda a meia-noite do fuso de quem
+ * preencheu, convertida para UTC: em São Paulo vira 03:00Z do mesmo dia; em Lisboa
+ * (UTC+1), 23:00Z do dia ANTERIOR. Somar 12h e pegar o dia em UTC acerta os dois casos.
+ */
+export function toCalendarDate(value: string | null | undefined): PlainDate | null {
+  const time = value ? Date.parse(value) : NaN;
+  if (Number.isNaN(time)) return null;
+  const date = new Date(time + 12 * 60 * 60 * 1000);
+  if (date.getUTCFullYear() < MIN_YEAR) return null;
+  return {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+  };
 }
 
 function toDirectoryUser(user: GraphUser): DirectoryUser {

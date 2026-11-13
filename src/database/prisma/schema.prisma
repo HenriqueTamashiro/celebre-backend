@@ -19,30 +19,50 @@ enum OrganizationStatus {
   SUSPENDED
 }
 
-/// Empresa cliente. Todo dado do Celebre pertence a uma (ver docs/multiempresa.md).
-model Organization {
-  id        String             @id @default(uuid()) @db.Uuid
-  name      String             @db.VarChar(150)
-  /// tid do tenant Microsoft. null: ainda não vinculada (ex.: organização padrão antes do .env).
-  tenantId  String?            @unique @map("tenant_id") @db.VarChar(64)
-  status    OrganizationStatus @default(ACTIVE)
-  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  users        AppUser[]
-  celebrations Celebration[]
-  channels     AnnouncementChannel[]
-  aiSettings   AiSettings?
-
-  @@map("organization")
+/// TEXT: texto livre (ex.: Hobby); DATE: "1990-03-15" ou "--03-15" (sem ano).
+enum EmployeeFieldType {
+  TEXT
+  DATE
 }
 
-/// BIRTHDAY: personName obrigatório; year opcional (nunca exibido)
-/// WORK_ANNIVERSARY: personName e year (ano de admissão) obrigatórios
-/// CUSTOM: title obrigatório; year opcional (para contar os anos)
-enum CelebrationType {
-  BIRTHDAY
-  WORK_ANNIVERSARY
-  CUSTOM
+/// ANNUAL: todo ano na data; AFTER_DAYS: uma vez, N dias depois da data (ex.: fim da experiência).
+enum CelebrationRule {
+  ANNUAL
+  AFTER_DAYS
+}
+
+/// YEARLY: todo ano no dia/mês; ONCE: só no dia/mês/ano informado.
+enum NoticeRecurrence {
+  YEARLY
+  ONCE
+}
+
+/// Empresa cliente. Todo dado do Celebre pertence a uma (ver docs/multiempresa.md).
+model Organization {
+  id                   String             @id @default(uuid()) @db.Uuid
+  name                 String             @db.VarChar(150)
+  /// tid do tenant Microsoft. null: ainda não vinculada (ex.: organização padrão antes do .env).
+  tenantId             String?            @unique @map("tenant_id") @db.VarChar(64)
+  status               OrganizationStatus @default(ACTIVE)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Cadastra e completa sozinho, todo dia, os funcionários vindos da Microsoft.
+  directorySyncEnabled Boolean            @default(false) @map("directory_sync_enabled")
+  /// Última sincronização automática (com ou sem erro).
+  directorySyncedAt    DateTime?          @map("directory_synced_at") @db.Timestamptz(3)
+  /// null: a última sincronização automática deu certo.
+  directorySyncError   String?            @map("directory_sync_error") @db.VarChar(500)
+
+  users                   AppUser[]
+  employees               Employee[]
+  employeeFields          EmployeeField[]
+  celebrationTemplates    CelebrationTemplate[]
+  notices                 Notice[]
+  posts                   Post[]
+  channels                AnnouncementChannel[]
+  aiSettings              AiSettings?
+  directorySyncExclusions DirectorySyncExclusion[]
+
+  @@map("organization")
 }
 
 /// Usuário da API (painel). Quem só usa o bot pelo Teams não precisa estar aqui.
@@ -67,28 +87,115 @@ model AppUser {
   @@map("app_user")
 }
 
-/// Uma data celebrada todo ano.
-model Celebration {
-  id                String          @id @default(uuid()) @db.Uuid
-  type              CelebrationType
-  title             String?         @db.VarChar(150)
-  personName        String?         @map("person_name") @db.VarChar(150)
-  personAadObjectId String?         @map("person_aad_object_id") @db.VarChar(64)
-  day               Int
-  month             Int
-  year              Int?
-  message           String?         @db.VarChar(500)
-  /// Frase principal escrita pelo admin. null: a IA (ou o texto padrão) escreve na hora.
-  headline          String?         @db.VarChar(300)
-  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+/// Pessoa da empresa. As datas ficam aqui; as celebrações (modelos) decidem quando postar.
+/// Datas: "1990-03-15", ou "--03-15" quando o ano não é conhecido (só para aniversário).
+model Employee {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String       @db.VarChar(150)
+  email          String?      @db.VarChar(254)
+  /// oid da Microsoft: permite a @menção no Teams e reconhecer a pessoa na sincronização.
+  aadObjectId    String?      @map("aad_object_id") @db.VarChar(64)
+  jobTitle       String?      @map("job_title") @db.VarChar(150)
+  birthDate      String?      @map("birth_date") @db.VarChar(10)
+  hireDate       String?      @map("hire_date") @db.VarChar(10)
+  /// Campos personalizados: { "<id do EmployeeField>": "texto" | "2020-02-10" }
+  customFields   Json         @default("{}") @map("custom_fields")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  announcements  CelebrationAnnouncement[]
-  organizationId String                    @map("organization_id") @db.Uuid
-  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  posts Post[]
+
+  @@unique([organizationId, aadObjectId])
+  @@index([organizationId])
+  @@map("employee")
+}
+
+/// Coluna extra da tabela de funcionários, criada pelo admin (ex.: "Hobby", "Data da promoção").
+model EmployeeField {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String            @db.VarChar(60)
+  type           EmployeeFieldType
+  position       Int               @default(0)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, name])
+  @@map("employee_field")
+}
+
+/// Modelo de celebração: vale para todo funcionário que tem a data e se encaixa na regra.
+/// Ex.: "Anos de empresa" = todo ano na Admissão, a partir de 1 ano, às 09:00 no canal Geral.
+model CelebrationTemplate {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Modelos padrão (BIRTHDAY, WORK_ANNIVERSARY, WELCOME, PROBATION_END). null: personalizado.
+  preset         String?              @db.VarChar(32)
+  emoji          String               @db.VarChar(16)
+  name           String               @db.VarChar(100)
+  active         Boolean              @default(true)
+  rule           CelebrationRule
+  /// "birthDate", "hireDate" ou o id de um EmployeeField do tipo DATE.
+  dateField      String               @map("date_field") @db.VarChar(64)
+  /// ANNUAL: só a partir de N anos (0 = desde o primeiro).
+  minYears       Int                  @default(0) @map("min_years")
+  /// ANNUAL: só nesses anos (ex.: 5, 10, 15). Vazio: todo ano.
+  milestones     Int[]                @default([])
+  /// AFTER_DAYS: quantos dias depois da data (0 = no próprio dia).
+  offsetDays     Int                  @default(0) @map("offset_days")
+  /// null: todos os canais configurados.
+  channelId      String?              @map("channel_id") @db.Uuid
+  channel        AnnouncementChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  /// "09:00", no fuso CELEBRE_TIME_ZONE.
+  time           String               @default("09:00") @db.VarChar(5)
+  /// true: a IA escreve a mensagem (o texto-base é o plano B); false: publica o texto-base.
+  useAi          Boolean              @default(true) @map("use_ai")
+  aiInstructions String?              @map("ai_instructions") @db.VarChar(500)
+  /// Tamanho da mensagem da IA: SHORT, MEDIUM ou LONG (ver GREETING_LENGTHS).
+  aiLength       String               @default("LONG") @map("ai_length") @db.VarChar(10)
+  /// Tons sorteados a cada mensagem. Vazio: os tons padrão.
+  aiTones        String[]             @default([]) @map("ai_tones")
+  baseText       String               @map("base_text") @db.VarChar(1000)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  posts Post[]
+
+  @@unique([organizationId, preset])
+  @@map("celebration_template")
+}
+
+/// Data fixa ou aviso avulso, sem funcionário (ex.: Dia da Consciência Negra, confraternização).
+model Notice {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  emoji          String               @db.VarChar(16)
+  title          String               @db.VarChar(150)
+  active         Boolean              @default(true)
+  recurrence     NoticeRecurrence
+  day            Int
+  month          Int
+  /// ONCE: obrigatório. YEARLY: opcional, para contar os anos ({Anos}).
+  year           Int?
+  time           String               @default("09:00") @db.VarChar(5)
+  channelId      String?              @map("channel_id") @db.Uuid
+  channel        AnnouncementChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  useAi          Boolean              @default(false) @map("use_ai")
+  aiInstructions String?              @map("ai_instructions") @db.VarChar(500)
+  aiLength       String               @default("LONG") @map("ai_length") @db.VarChar(10)
+  aiTones        String[]             @default([]) @map("ai_tones")
+  baseText       String               @map("base_text") @db.VarChar(1000)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  posts Post[]
 
   @@index([organizationId, month, day])
-  @@map("celebration")
+  @@map("notice")
 }
 
 /// Canal do Teams que recebe os parabéns. conversationReference = "endereço" para mensagens proativas.
@@ -102,26 +209,37 @@ model AnnouncementChannel {
   registeredBy          String?  @map("registered_by")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  announcements  CelebrationAnnouncement[]
-  organizationId String                    @map("organization_id") @db.Uuid
-  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  posts          Post[]
+  templates      CelebrationTemplate[]
+  notices        Notice[]
+  organizationId String                @map("organization_id") @db.Uuid
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, channelId])
   @@map("announcement_channel")
 }
 
-/// Registro de cada anúncio. A @@unique impede anunciar a mesma data duas vezes no mesmo dia e canal.
-model CelebrationAnnouncement {
-  id            String              @id @default(uuid()) @db.Uuid
-  celebrationId String              @map("celebration_id") @db.Uuid
-  celebration   Celebration         @relation(fields: [celebrationId], references: [id], onDelete: Cascade)
-  channelId     String              @map("channel_id") @db.Uuid
-  channel       AnnouncementChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  celebratedOn  DateTime            @map("celebrated_on") @db.Date
-  sentAt        DateTime            @default(now()) @map("sent_at") @db.Timestamptz(3)
+/// Registro de cada publicação. A @@unique impede postar a mesma coisa duas vezes no mesmo dia e canal.
+/// subjectKey: "t:<modelo>:<funcionário>" (celebração) ou "n:<anúncio>".
+model Post {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subjectKey     String               @map("subject_key") @db.VarChar(100)
+  templateId     String?              @map("template_id") @db.Uuid
+  template       CelebrationTemplate? @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  employeeId     String?              @map("employee_id") @db.Uuid
+  employee       Employee?            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  noticeId       String?              @map("notice_id") @db.Uuid
+  notice         Notice?              @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  channelId      String               @map("channel_id") @db.Uuid
+  channel        AnnouncementChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  occursOn       DateTime             @map("occurs_on") @db.Date
+  sentAt         DateTime             @default(now()) @map("sent_at") @db.Timestamptz(3)
 
-  @@unique([celebrationId, channelId, celebratedOn], name: "oncePerDay")
-  @@map("celebration_announcement")
+  @@unique([subjectKey, channelId, occursOn], name: "oncePerDay")
+  @@index([organizationId, occursOn])
+  @@map("post")
 }
 
 /// Configuração da IA que escreve os parabéns, editada no painel. Uma linha por organização.
@@ -133,7 +251,8 @@ model AiSettings {
   model           String       @default("claude-haiku-5-5") @db.VarChar(64)
   /// SHORT, MEDIUM ou LONG (ver GREETING_LENGTHS).
   length          String       @default("LONG") @db.VarChar(10)
-  /// Orientações de estilo da empresa, somadas às regras fixas do prompt.
+  /// Estilo padrão das celebrações NOVAS (tamanho, orientações e tons). Depois de criada,
+  /// cada celebração tem o próprio estilo (celebration_template.ai_*).
   instructions    String?      @db.VarChar(500)
   /// Tons sorteados a cada frase. Vazio: usa os tons padrão.
   tones           String[]     @default([])
@@ -147,4 +266,15 @@ model AiSettings {
   updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   @@map("ai_settings")
+}
+
+/// Funcionário da Microsoft que a sincronização NÃO deve recriar: o admin o apagou do Celebre.
+model DirectorySyncExclusion {
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  aadObjectId    String       @map("aad_object_id") @db.VarChar(64)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([organizationId, aadObjectId])
+  @@map("directory_sync_exclusion")
 }
