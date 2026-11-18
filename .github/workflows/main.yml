@@ -1,0 +1,104 @@
+name: Deploy Celebre Backend
+
+# Um deploy espera o anterior terminar (não cancela migration no meio).
+concurrency: production
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deployment:
+    runs-on: ubuntu-latest
+    environment: main
+    timeout-minutes: 20
+    env:
+      NODE_VERSION: 24
+      APP_NAME: celebre
+      APP_DIR: Celebre-backend
+      RELEASE_NAME: release.tgz
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # O postinstall do package.json já roda "prisma generate"
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      # Build aqui só valida: se não compilar, nada chega à VM
+      - name: Build
+        run: npm run build
+
+      - name: Package application
+        run: |
+          tar -czf "${{ env.RELEASE_NAME }}" \
+            package.json \
+            package-lock.json \
+            prisma.config.ts \
+            nest-cli.json \
+            tsconfig.json \
+            tsconfig.build.json \
+            src
+
+      - name: Upload release to VM in GCP
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          source: ${{ env.RELEASE_NAME }}
+          target: '/tmp'
+          overwrite: true
+
+      - name: Deploy backend on VM
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+
+            APP_PATH="$HOME/${{ env.APP_DIR }}"
+
+            # Apaga o src antigo para arquivos removidos no git não continuarem
+            # sendo compilados. O .env e o node_modules ficam.
+            mkdir -p "$APP_PATH"
+            rm -rf "$APP_PATH/src"
+            tar -xzf "/tmp/${{ env.RELEASE_NAME }}" -C "$APP_PATH"
+            rm -f "/tmp/${{ env.RELEASE_NAME }}"
+
+            cd "$APP_PATH"
+            npm ci --no-audit --no-fund
+            npx prisma migrate deploy
+            npm run build
+
+            sudo systemctl restart "${{ env.APP_NAME }}"
+
+            # Confere se subiu: GET / responde quando o servidor está no ar.
+            # A porta vem do próprio .env da VM, então não fica duplicada aqui.
+            PORT="$(grep -E '^PORT=' .env | cut -d= -f2 | tr -d '\r')"
+            for i in $(seq 1 20); do
+              if curl -fsS "http://localhost:${PORT:-3000}/" > /dev/null; then
+                echo "Celebre no ar na porta ${PORT:-3000}"
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "Celebre não respondeu" >&2
+            sudo journalctl -u "${{ env.APP_NAME }}" -n 50 --no-pager >&2
+            exit 1
