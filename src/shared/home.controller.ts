@@ -10,6 +10,6 @@ export class HomeController {
 
   @Get('health')
   health() {
-    return console.log('ONLINE');
+    return { status: 'online' };
   }
 }
