@@ -7,4 +7,9 @@ export class HomeController {
   home() {
     return { app: 'Celebre', status: 'online' };
   }
+
+  @Get('health')
+  health() {
+    return console.log('ONLINE');
+  }
 }
