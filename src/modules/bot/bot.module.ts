@@ -17,6 +17,7 @@ import { CommandRouter } from './commands/command-router.service';
 import { ConfigureChannelCommand } from './commands/configure-channel.command';
 import { HelpCommand } from './commands/help.command';
 import { RemoveChannelCommand } from './commands/remove-channel.command';
+import { TestChannelMentionCommand } from './commands/test-channel-mention.command';
 import { UpcomingCelebrationsCommand } from './commands/upcoming-celebrations.command';
 import { BotAdminPolicy } from './security/bot-admin-policy.service';
 
@@ -30,6 +31,7 @@ const COMMANDS = [
   ConfigureChannelCommand,
   RemoveChannelCommand,
   AnnounceTodayCommand,
+  TestChannelMentionCommand, // experimento: ver test-channel-mention.command.ts
 ];
 
 const CARD_ACTIONS = [RunCommandAction];
