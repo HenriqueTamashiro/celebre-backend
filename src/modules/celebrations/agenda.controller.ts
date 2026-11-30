@@ -16,7 +16,7 @@ import {
   channelDisplayName,
 } from '../channels/announcement-channels.service';
 import { AiSettingsService } from '../greetings/ai-settings.service';
-import { greetingPrompt } from '../greetings/greeting-writer';
+import { greetingPromptPreview } from '../greetings/claude-greeting-writer.service';
 import { CelebrationAgenda, postedKeyOf } from './celebration-agenda.service';
 import { greetingRequestOf, previewText } from './domain/message';
 import type { Occurrence } from './domain/occurrence';
@@ -147,7 +147,7 @@ function toAgendaItem(
     channelLabel: channel ? channelDisplayName(channel) : ALL_CHANNELS,
     years: occurrence.years,
     message: previewText(occurrence.message.baseText, occurrence.message),
-    aiPrompt: request ? greetingPrompt(request, 'sorteado a cada publicação') : null,
+    aiPrompt: request ? greetingPromptPreview(request).prompt : null,
     writtenBy: request && context.aiActive ? 'ai' : 'text',
     postedAt: context.postedAt?.toISOString() ?? null,
   };

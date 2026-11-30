@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DEFAULT_TONES, describeAiError } from './ai-models';
 import { AiSettingsService, type AiRuntimeConfig } from './ai-settings.service';
 import {
+  DEFAULT_GREETING_LENGTH,
   FIRST_NAME_PLACEHOLDER,
   GREETING_LENGTHS,
   greetingProblem,
@@ -11,6 +12,7 @@ import {
   PERSON_PLACEHOLDER,
   type GreetingLength,
   type GreetingRequest,
+  type GreetingStyle,
   type GreetingWriter,
 } from './greeting-writer';
 
@@ -169,11 +171,7 @@ export class ClaudeGreetingWriter implements GreetingWriter {
     // Celebrações trazem o próprio estilo (e as orientações já vêm no pedido). Sem estilo
     // (o "Testar" da aba de IA), vale o padrão da empresa.
     const length = request.style?.length ?? config.length;
-    const tones = request.style
-      ? request.style.tones.length
-        ? request.style.tones
-        : DEFAULT_TONES
-      : config.tones;
+    const tones = request.style ? tonesOf(request.style) : config.tones;
     const companyInstructions = request.style ? null : config.instructions;
     try {
       const response = await this.clientFor(apiKey).messages.create({
@@ -230,6 +228,38 @@ function systemPrompt(length: GreetingLength, instructions: string | null): stri
 
 Preferências de estilo da empresa (as regras acima continuam valendo):
 <preferencias>${instructions}</preferencias>`;
+}
+
+/** Tons da celebração; lista vazia = os tons padrão. */
+function tonesOf(style: GreetingStyle): string[] {
+  return style.tones.length ? style.tones : DEFAULT_TONES;
+}
+
+/** O que a IA recebe numa publicação: as regras (system) e o pedido (prompt). */
+export interface GreetingPromptPreview {
+  system: string;
+  prompt: string;
+}
+
+/**
+ * Prévia do que vai para a IA, montada pelas MESMAS funções da publicação de verdade
+ * (systemPrompt e greetingPrompt): o painel nunca mostra algo diferente do que é enviado.
+ * O tom é sorteado só na hora de publicar, então aqui aparecem as opções.
+ *
+ *   tons ["caloroso", "bem-humorado"] → "Tom: um destes, sorteado a cada publicação: caloroso, bem-humorado"
+ *   tons ["caloroso"]                 → "Tom: caloroso"
+ */
+export function greetingPromptPreview(request: GreetingRequest): GreetingPromptPreview {
+  const style = request.style ?? { length: DEFAULT_GREETING_LENGTH, tones: [] };
+  const tones = tonesOf(style);
+  const tone =
+    tones.length === 1
+      ? tones[0]
+      : `um destes, sorteado a cada publicação: ${tones.join(', ')}`;
+  return {
+    system: systemPrompt(style.length, null),
+    prompt: greetingPrompt(request, tone),
+  };
 }
 
 function promptFor(request: GreetingRequest, tones: string[]): string {

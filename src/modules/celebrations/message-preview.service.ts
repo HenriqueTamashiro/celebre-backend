@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { firstNameOf } from '../employees/domain/employee-fields';
 import {
   ClaudeGreetingWriter,
+  greetingPromptPreview,
+  type GreetingPromptPreview,
   type GreetingTestResult,
 } from '../greetings/claude-greeting-writer.service';
 import { FIRST_NAME_PLACEHOLDER, PERSON_PLACEHOLDER } from '../greetings/greeting-writer';
@@ -26,27 +28,23 @@ export class MessagePreviewService {
   constructor(private readonly writer: ClaudeGreetingWriter) {}
 
   celebration(organizationId: string, dto: AiPreviewDto): Promise<GreetingTestResult> {
-    const values = cleanValues(dto.values);
-    const name = values.Nome?.trim() || SAMPLE_NAME;
-    values.Nome = name;
-    values.PrimeiroNome ||= firstNameOf(name);
-    const source = templateMessage(
-      { ...styleFields(dto), preset: dto.preset ?? null, name: dto.name },
-      values,
-      { name, aadObjectId: null },
-      dto.years ?? null,
-    );
-    return this.run(organizationId, source);
+    return this.run(organizationId, celebrationSource(dto));
   }
 
   notice(organizationId: string, dto: AiPreviewDto): Promise<GreetingTestResult> {
-    const values = { ...cleanValues(dto.values), Título: dto.name };
-    const source = noticeMessage(
-      { ...styleFields(dto), title: dto.name },
-      values,
-      dto.years ?? null,
-    );
-    return this.run(organizationId, source);
+    return this.run(organizationId, noticeSource(dto));
+  }
+
+  /**
+   * "O que a IA recebe" no formulário: regras + pedido, sem chamar a IA (grátis).
+   * O nome já sai como {pessoa}: é exatamente o que seria enviado.
+   */
+  celebrationPrompt(dto: AiPreviewDto): GreetingPromptPreview {
+    return greetingPromptPreview(greetingRequestOf(celebrationSource(dto))!);
+  }
+
+  noticePrompt(dto: AiPreviewDto): GreetingPromptPreview {
+    return greetingPromptPreview(greetingRequestOf(noticeSource(dto))!);
   }
 
   private async run(
@@ -63,6 +61,29 @@ export class MessagePreviewService {
       : result.text;
     return { ...result, text };
   }
+}
+
+/** A ocorrência como ela seria publicada, a partir do que está no formulário. */
+function celebrationSource(dto: AiPreviewDto): MessageSource {
+  const values = cleanValues(dto.values);
+  const name = values.Nome?.trim() || SAMPLE_NAME;
+  values.Nome = name;
+  values.PrimeiroNome ||= firstNameOf(name);
+  return templateMessage(
+    { ...styleFields(dto), preset: dto.preset ?? null, name: dto.name },
+    values,
+    { name, aadObjectId: null },
+    dto.years ?? null,
+  );
+}
+
+function noticeSource(dto: AiPreviewDto): MessageSource {
+  const values = { ...cleanValues(dto.values), Título: dto.name };
+  return noticeMessage(
+    { ...styleFields(dto), title: dto.name },
+    values,
+    dto.years ?? null,
+  );
 }
 
 function styleFields(dto: AiPreviewDto) {
