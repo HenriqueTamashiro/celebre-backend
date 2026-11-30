@@ -1,7 +1,7 @@
 {
-  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/MicrosoftTeams.schema.json",
-  "manifestVersion": "1.17",
-  "version": "1.0.0",
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.25",
+  "version": "1.2.0",
   "id": "{{BOT_ID}}",
   "developer": {
     "name": "{{NOME_DA_EMPRESA}}",
@@ -22,6 +22,7 @@
     "outline": "outline.png"
   },
   "accentColor": "#7B3FE4",
+  "supportsChannelFeatures": "tier1",
   "bots": [
     {
       "botId": "{{BOT_ID}}",
@@ -32,10 +33,10 @@
         {
           "scopes": ["personal", "team", "groupChat"],
           "commands": [
-            { "title": "próximas", "description": "Datas dos próximos 30 dias" },
-            { "title": "listar", "description": "Todas as datas cadastradas" },
-            { "title": "cadastrar", "description": "Nova data (administradores)" },
+            { "title": "próximas", "description": "Datas dos próximos 30 dias (ou: próximas 7)" },
             { "title": "configurar canal", "description": "Publicar os parabéns neste canal (administradores)" },
+            { "title": "remover canal", "description": "Parar de publicar neste canal (administradores)" },
+            { "title": "anunciar hoje", "description": "Publicar agora as celebrações de hoje (administradores)" },
             { "title": "ajuda", "description": "Lista de comandos" }
           ]
         }

@@ -64,7 +64,7 @@ Observações:
 - **Sem `BOT_ID`**, `/api/messages` aceita requisições sem autenticação. Use isso só em desenvolvimento.
 - **AAD Object ID de um admin:** mande uma mensagem ao bot e procure `fromAadObjectId=` no log.
 - **Configuração errada falha já na inicialização** (ver `src/config/env.validation.ts`). Exemplos: `JWT_SECRET` curto ou fuso inválido.
-- **Para instalar no Teams:** preencha `teams-app/manifest.json`, adicione `color.png` (192×192) e `outline.png` (32×32) e compacte os três num `.zip`.
+- **Para instalar no Teams:** rode `npm run teams:package -- <domínio público>` (ex.: `celebre.minhaempresa.com.br`). O script lê o `BOT_ID` e o `TEAMS_APP_DEVELOPER_NAME` do `.env`, valida os ícones de `teams-app/` e gera `teams-app/build/celebre-<domínio>.zip`. Para atualizar um app já instalado, aumente `version` em `teams-app/manifest.json` antes.
 
 ---
 

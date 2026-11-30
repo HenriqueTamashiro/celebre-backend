@@ -10,6 +10,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main.js",
     "tunnel:bot": "node scripts/start-bot-devtunnel.js",
+    "teams:package": "node scripts/build-teams-package.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "postinstall": "prisma generate",
