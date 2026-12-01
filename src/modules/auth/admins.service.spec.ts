@@ -133,11 +133,15 @@ describe('AdminsService', () => {
       expect(create).not.toHaveBeenCalled();
     });
 
-    it('lista inicial cria o primeiro admin Microsoft na organização do .env', async () => {
+    it('lista inicial cria o primeiro admin Microsoft na organização do .env, já admin da plataforma', async () => {
       await serviceWith('outro-id, aad-maria').findForMicrosoftLogin(solo, maria);
 
       const [[{ data }]] = create.mock.calls as [[{ data: Partial<AppUser> }]];
-      expect(data).toMatchObject({ organizationId: ORG_SOLO, aadObjectId: 'aad-maria' });
+      expect(data).toMatchObject({
+        organizationId: ORG_SOLO,
+        aadObjectId: 'aad-maria',
+        platformAdmin: true,
+      });
     });
 
     it('lista inicial NÃO vale para outra empresa, mesmo com o mesmo oid', async () => {
@@ -186,6 +190,8 @@ describe('AdminsService', () => {
           email: 'maria@empresa.com',
           aadObjectId: 'aad-maria',
           role: Role.ADMIN,
+          // admin da empresa adicionado pelo painel NUNCA vira admin da plataforma
+          platformAdmin: false,
           organizationId: ORG_SOLO,
         },
       });

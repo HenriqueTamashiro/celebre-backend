@@ -33,7 +33,7 @@ Confira antes de cadastrar a primeira empresa de fora:
 | Celebre-APP → Authentication → URI de redirecionamento | Plataforma **SPA**: `http://localhost:5173/login` (dev) e a URL de produção `/login` |
 | `celebre-frontend/.env` | `VITE_AZURE_AD_TENANT_ID=organizations` (reinicie o Vite depois de mudar) |
 | `celebre-backend/.env` | `AZURE_AD_CLIENT_ID` e `AZURE_AD_CLIENT_SECRET` preenchidos |
-| Você | Ser **admin da plataforma**: o menu lateral mostra a seção **Plataforma** |
+| Você | Ser **admin da plataforma**: o menu lateral mostra a seção **Plataforma**. O primeiro admin (`BOOTSTRAP_ADMIN_*`) já nasce assim; os outros são promovidos em Plataforma → Usuários |
 
 > Com `VITE_AZURE_AD_TENANT_ID` igual ao ID da Solo, a tela da Microsoft só aceita contas
 > da Solo e ninguém de fora consegue entrar, mesmo cadastrado.
@@ -165,7 +165,7 @@ empresa.
 
 | Ponto | Situação |
 |---|---|
-| **Parabéns no Teams da empresa nova** | Ainda não: o bot é SingleTenant (só Solo). Fica para a etapa 4 do [plano](multiempresa.md#roteiro). A empresa já usa o painel. |
+| **Parabéns no Teams da empresa nova** | Não testado: o bot é SingleTenant e não se sabe se ele consegue postar sozinho no Teams de outro tenant. Ver [Etapa 4](multiempresa.md#etapa-4--o-bot-em-outras-empresas-pesquisa-de-30112026). A empresa já usa o painel. |
 | **Custo da IA** | Se a empresa não cadastrar a própria chave em "Inteligência artificial", usa a `ANTHROPIC_API_KEY` do `.env` do servidor e o custo fica com quem opera o Celebre. |
 | **Um e-mail, uma empresa** | O mesmo e-mail não pode ter acesso a duas empresas. |
-| **Cadastro feito por nós** | Ainda é o admin da plataforma quem cria a empresa; o autoatendimento ("Conectar minha empresa") é a etapa 3 do plano. |
+| **Cadastro feito por nós** | De propósito: só o admin da plataforma cria empresas. Sem isso, ninguém da empresa entra, nem com conta Microsoft. |

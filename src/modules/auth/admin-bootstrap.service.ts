@@ -9,7 +9,8 @@ import { normalizeEmail } from './normalize-email';
 /**
  * Resolve o "ovo e a galinha": a API só aceita administradores, mas alguém precisa
  * criar o primeiro. Ao subir, se não houver nenhum ADMIN e BOOTSTRAP_ADMIN_EMAIL/PASSWORD
- * estiverem definidos, cria esse usuário.
+ * estiverem definidos, cria esse usuário na organização padrão (a empresa que opera o
+ * Celebre) já como admin da PLATAFORMA: é quem vai cadastrar as empresas clientes.
  *
  * `OnApplicationBootstrap`: o Nest chama `onApplicationBootstrap()` uma vez, ao iniciar.
  */
@@ -40,6 +41,7 @@ export class AdminBootstrap implements OnApplicationBootstrap {
         email: normalizeEmail(email),
         passwordHash: await argon2.hash(password),
         role: Role.ADMIN,
+        platformAdmin: true,
         organizationId: DEFAULT_ORGANIZATION_ID,
       },
     });

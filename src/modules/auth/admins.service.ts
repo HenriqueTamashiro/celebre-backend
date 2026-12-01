@@ -95,7 +95,11 @@ export class AdminsService {
     const linked = await this.prisma.appUser.count({
       where: { organizationId: organization.id, aadObjectId: { not: null } },
     });
-    return linked === 0 ? this.grant(organization.id, person) : null;
+    // O primeiro admin da empresa que opera o Celebre também administra a PLATAFORMA:
+    // sem isso, ninguém veria o menu "Plataforma" numa instalação nova.
+    return linked === 0
+      ? this.grant(organization.id, person, { platformAdmin: true })
+      : null;
   }
 
   /**
@@ -126,8 +130,13 @@ export class AdminsService {
   /**
    * O e-mail é único no sistema todo: se já existe uma conta por senha com ele (na mesma
    * organização), ela ganha o vínculo com a conta Microsoft.
+   * `platformAdmin`: só o bootstrap (primeiro admin da empresa do .env) passa true.
    */
-  private async grant(organizationId: string, person: DirectoryUser): Promise<AppUser> {
+  private async grant(
+    organizationId: string,
+    person: DirectoryUser,
+    { platformAdmin = false } = {},
+  ): Promise<AppUser> {
     const email = normalizeEmail(person.email);
     if (!email) throw new InvalidInputError('Esta pessoa não tem e-mail na organização.');
 
@@ -146,7 +155,7 @@ export class AdminsService {
     if (byEmail) {
       return this.prisma.appUser.update({
         where: { id: byEmail.id },
-        data: { aadObjectId: person.id },
+        data: { aadObjectId: person.id, ...(platformAdmin && { platformAdmin }) },
       });
     }
     return this.prisma.appUser.create({
@@ -155,6 +164,7 @@ export class AdminsService {
         email,
         aadObjectId: person.id,
         role: Role.ADMIN,
+        platformAdmin,
         organizationId,
       },
     });

@@ -106,7 +106,7 @@ organização.
 | `microsoft-token.verifier.ts` | aceita só `TEAMS_APP_TENANT_ID` | aceita qualquer `tid` com Organization ACTIVE |
 | `microsoft-directory.service.ts` (OBO) | troca o token no tenant fixo | troca no tenant **do usuário** (`tid` do token) |
 | `bot-framework-adapter.service.ts` | bot SingleTenant | bot atende vários tenants (ver etapa 4) |
-| `BOT_ADMIN_AAD_OBJECT_IDS` / `BOOTSTRAP_ADMIN_AAD_OBJECT_IDS` | lista global no `.env` | admins por organização no banco |
+| `BOT_ADMIN_AAD_OBJECT_IDS` / `BOOTSTRAP_ADMIN_AAD_OBJECT_IDS` | lista global no `.env` | ✅ admins por organização no banco (`app_user`); o `.env` ficou só como acesso extra/de emergência e para o primeiro admin |
 | tabelas | sem dono | `organization_id` em todas |
 
 ## Decisões
@@ -131,10 +131,10 @@ organização.
 
 | Etapa | Conteúdo | Situação |
 |---|---|---|
-| 1 | `Organization` + `organizationId` em tudo, Solo como organização padrão, testes de isolamento | ✅ feita (branch `dev`) |
-| 2 | Login multitenant: verifier aceita qualquer `tid` cadastrado; OBO no tenant do usuário | ✅ código feito (branch `dev`); falta o Azure, ver abaixo |
-| 3 | Onboarding com consentimento do administrador | pendente |
-| 4 | Bot em vários tenants: conferir as regras atuais do Azure Bot Service (a Microsoft restringiu a criação de bots multitenant em 2025) e instalação do app pelo Teams Admin Center de cada cliente | pendente |
+| 1 | `Organization` + `organizationId` em tudo, Solo como organização padrão, testes de isolamento | ✅ em produção |
+| 2 | Login multitenant: verifier aceita qualquer `tid` cadastrado; OBO no tenant do usuário | ✅ em produção; Celebre-APP já é multilocatário no Azure e o painel usa `organizations` |
+| 3 | Onboarding com consentimento do administrador | adiado: por decisão, **só o admin da plataforma cadastra empresas** (ver "Área da plataforma") |
+| 4 | Bot em vários tenants | pendente: testar com um segundo tenant (ver "Etapa 4" abaixo) |
 | extra | Row-Level Security no Postgres como segunda barreira | opcional |
 
 ## Etapa 1 — o que mudou na prática
@@ -151,8 +151,9 @@ organização.
   "Esta organização ainda não usa o Celebre".
 - **Agendador**: `announceAllOrganizations()` percorre as organizações ACTIVE; o erro de
   uma não impede as outras.
-- **Ainda igual (etapas 2–4)**: o login Microsoft e a busca no diretório continuam
-  aceitando só o tenant do `.env`, e `BOT_ADMIN_AAD_OBJECT_IDS` continua global.
+- **Depois da etapa 1**: o login e a busca no diretório passaram a aceitar outros tenants
+  (etapa 2), e os admins do bot passaram a ser os admins da empresa no painel
+  (`BotAdminPolicy` consulta `app_user` da organização do tenant da mensagem).
 
 ## Etapa 2 — login de outras empresas
 
@@ -198,8 +199,14 @@ pode entrar em QUAL empresa.
 
 | Papel | Quem | O que vê |
 |---|---|---|
-| Admin da empresa (`role = ADMIN`) | RH de cada cliente | Só a própria empresa (datas, canais, IA, administradores) |
 | Admin da plataforma (`platform_admin = true`) | Quem opera o Celebre | Menu "Plataforma": todas as empresas e usuários |
+| Admin da empresa (`role = ADMIN`) | RH de cada cliente | Só a própria empresa (datas, canais, IA, administradores) e os comandos de admin do bot |
+| Funcionário (não está em `app_user`) | Todo mundo da empresa | Não entra no painel; recebe os parabéns e usa "próximas" e "ajuda" no bot |
+
+**Ninguém entra sem o admin da plataforma.** Não há autocadastro: um tenant sem empresa
+ACTIVE é recusado no login ("Sua empresa ainda não usa o Celebre") e no bot. Só depois que
+a empresa é criada em Plataforma → Empresas, a pessoa cadastrada como admin dela entra; a
+partir daí, ela pode dar acesso a colegas da própria empresa em "Administradores".
 
 - **Rotas**: `/platform/*` com `@PlatformAdminOnly()` (`JwtAuthGuard` + `PlatformAdminGuard`).
   Aqui o `organizationId` vem da URL de propósito: o admin da plataforma escolhe a empresa.
@@ -211,5 +218,29 @@ pode entrar em QUAL empresa.
 - **Travas**: ninguém desativa/exclui a si mesmo nem suspende/exclui a própria empresa;
   só pessoas da empresa de quem opera viram admin da plataforma; excluir empresa exige
   digitar o nome exato.
-- **Migration** `20261113000000_platform_admin`: quem era ADMIN da organização padrão virou
-  admin da plataforma.
+- **Primeiro admin da plataforma**: a migration `20261113000000_platform_admin` promoveu
+  quem JÁ era ADMIN da organização padrão. Numa instalação nova o banco ainda está vazio
+  nessa hora, então o primeiro admin criado depois (`BOOTSTRAP_ADMIN_*` ou
+  `BOOTSTRAP_ADMIN_AAD_OBJECT_IDS`) já nasce com `platform_admin = true`. Os outros são
+  promovidos pelo painel (Plataforma → Usuários → "Tornar admin da plataforma").
+
+  ⚠️ Em produção, os admins foram criados antes dessa correção: em 30/11/2026 o acesso foi
+  dado à mão (`UPDATE app_user SET platform_admin = true …`) à conta do Henrique.
+
+## Etapa 4 — o bot em outras empresas (pesquisa de 30/11/2026)
+
+- **A restrição**: desde 31/07/2025 o Azure não cria mais recursos Azure Bot
+  **multilocatário**; os existentes continuam funcionando. Exceção só por análise interna
+  da Microsoft, sem garantia.
+- **O Celebre não perde nada**: o bot já é `SingleTenant`, e o registro de app
+  (Celebre-APP) é multilocatário. Esse é o arranjo que a própria Microsoft indica.
+- **O que não está documentado**: se um bot SingleTenant consegue enviar mensagens
+  **proativas** (os parabéns do agendador) para canais de outro tenant. Há relatos de que
+  receber mensagens funciona; para o envio, há relatos de 401.
+- **Próximo passo**: tenant de teste → cadastrar na Plataforma → instalar o app no Teams
+  dele → `configurar canal` (receber) → `anunciar hoje` (envio proativo). Se o envio der
+  401: publicar na loja do Teams ou migrar para o Microsoft 365 Agents SDK (o Bot Framework
+  SDK foi arquivado; suporte encerrado em 31/12/2025).
+- Fontes: [Azure Bot – quickstart](https://learn.microsoft.com/en-us/azure/bot-service/abs-quickstart?view=azure-bot-service-4.0),
+  [microsoft/Agents#411](https://github.com/microsoft/Agents/issues/411),
+  [Tech Community](https://techcommunity.microsoft.com/discussions/teamsdeveloper/questions-about-alternatives-to-multi-tenant-bots-after-july-31-2025-deprecation/4423676).

@@ -24,6 +24,10 @@ O modelo, as regras e as telas estão em [docs/funcionarios-e-celebracoes.md](do
 > Arquitetura em [docs/multiempresa.md](docs/multiempresa.md); passo a passo para
 > cadastrar uma empresa cliente em [docs/cadastro-de-empresa.md](docs/cadastro-de-empresa.md).
 
+> **Quem pode o quê:** três níveis. Admin da plataforma (quem opera o Celebre) → admin da
+> empresa (RH de cada cliente) → funcionário (só recebe os parabéns). Ver
+> [Papéis e acesso](#papéis-e-acesso).
+
 > **Sem cadastro manual:** os funcionários (nome, cargo, nascimento, admissão) podem vir do
 > Microsoft Entra ID, na hora ou todo dia. Ver [docs/sincronizacao-microsoft.md](docs/sincronizacao-microsoft.md).
 
@@ -37,8 +41,8 @@ Copie o `.env.example` para `.env` e preencha:
 - `DATABASE_URL`
 - `JWT_SECRET` (mínimo 32 bytes)
 - as credenciais do bot
-- `BOT_ADMIN_AAD_OBJECT_IDS`
-- `BOOTSTRAP_ADMIN_*`
+- `BOOTSTRAP_ADMIN_*` (o primeiro admin, que já nasce admin da plataforma)
+- opcional: `BOT_ADMIN_AAD_OBJECT_IDS` (acesso extra/de emergência aos comandos de admin do bot)
 
 Depois crie as tabelas e suba o servidor:
 
@@ -146,8 +150,27 @@ Painel → login na Microsoft → token da Microsoft
 
 - **A Microsoft diz quem é a pessoa; o Celebre diz se ela pode entrar** (tabela `app_user`).
 - **Busca de pessoas:** `GET /directory/users?search=` consulta o Graph em nome do admin (fluxo on-behalf-of, permissão `User.ReadBasic.All`).
-- **Primeiro admin:** `BOOTSTRAP_ADMIN_AAD_OBJECT_IDS`, válido só enquanto nenhum admin tiver conta Microsoft.
+- **Primeiro admin:** `BOOTSTRAP_ADMIN_AAD_OBJECT_IDS`, válido só enquanto nenhum admin tiver conta Microsoft. Ele já nasce admin da plataforma.
 - **Senha:** continua como acesso de emergência. Conta só Microsoft nunca entra por senha.
+
+### Papéis e acesso
+
+```text
+Admin da plataforma    app_user.platform_admin = true  → menu "Plataforma": todas as empresas e usuários
+  └─ Admin da empresa  app_user.role = ADMIN           → painel e comandos de admin do bot, só da própria empresa
+       └─ Funcionário  (não está em app_user)          → recebe os parabéns; no bot, só "próximas" e "ajuda"
+```
+
+| Pergunta | Resposta |
+|---|---|
+| Quem cria uma empresa? | **Só o admin da plataforma** (`/platform/*`, `PlatformAdminGuard`). Não há autocadastro: login de um tenant sem empresa ACTIVE recebe "Sua empresa ainda não usa o Celebre". |
+| Quem dá acesso a uma pessoa? | O admin da plataforma (em qualquer empresa) ou o admin da empresa (só na dele, em "Administradores"). |
+| Quem vira admin da plataforma? | O primeiro admin (`BOOTSTRAP_ADMIN_*`). Depois, ele promove outros em Plataforma → Usuários, **só pessoas da própria empresa**. |
+| Quem é admin no bot do Teams? | Quem é admin da empresa no painel (`BotAdminPolicy` procura o `aadObjectId` em `app_user`), mais a lista opcional `BOT_ADMIN_AAD_OBJECT_IDS`. |
+| Desativar alguém vale quando? | Na hora: o `JwtAuthGuard` confere no banco, a cada requisição, usuário ativo, empresa ACTIVE e `platformAdmin`. |
+
+🔒 O `organizationId` de todo dado vem do token (`@CurrentOrganizationId()`), nunca da requisição. A única
+exceção é a área `/platform`, onde o admin da plataforma escolhe a empresa pela URL de propósito.
 
 ### Importação por planilha
 
