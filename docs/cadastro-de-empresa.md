@@ -140,8 +140,8 @@ Se der errado:
 
 ## 6. Depois do cadastro
 
-**A admin da empresa monta o próprio time.** Em **Administradores**, a Joana escolhe as
-pessoas na lista, que mostra só o diretório da Acme, e elas entram com a conta Microsoft.
+**A admin da empresa monta o próprio time.** Em **Administradores**, a Joana busca as
+pessoas pelo nome ou e-mail (a lista não é carregada inteira: só o que ela digita é buscado, e só no diretório da Acme), e elas entram com a conta Microsoft.
 
 **O que o admin da plataforma pode fazer** a qualquer momento, em Plataforma →
 Empresas → Acme:

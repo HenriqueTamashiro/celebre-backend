@@ -23,6 +23,7 @@ import {
   RenameEmployeeFieldDto,
   RunDirectorySyncDto,
 } from './dto/employee.dto';
+import { BackupReason, EmployeeBackups } from './employee-backups.service';
 import { EmployeeDirectorySync } from './employee-directory-sync.service';
 import { EmployeeImporter } from './employee-importer.service';
 import { EmployeesService } from './employees.service';
@@ -158,5 +159,37 @@ export class DirectorySyncController {
     @Body() dto: RunDirectorySyncDto,
   ) {
     return this.sync.syncWithUser(organizationId, userId, microsoftToken, dto.dryRun);
+  }
+}
+
+/**
+ * Backups da tabela de funcionários:
+ *
+ *   GET  /employee-backups              → os últimos 20, do mais novo ao mais velho
+ *   POST /employee-backups              → "Criar backup agora"
+ *   POST /employee-backups/:id/restore  → volta a tabela ao que era (e guarda a atual antes)
+ */
+@Controller('employee-backups')
+@AdminOnly()
+export class EmployeeBackupsController {
+  constructor(private readonly backups: EmployeeBackups) {}
+
+  @Get()
+  list(@CurrentOrganizationId() organizationId: string) {
+    return this.backups.list(organizationId);
+  }
+
+  @Post()
+  create(@CurrentOrganizationId() organizationId: string) {
+    return this.backups.create(organizationId, BackupReason.MANUAL);
+  }
+
+  @Post(':id/restore')
+  @HttpCode(200)
+  restore(
+    @CurrentOrganizationId() organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.backups.restore(organizationId, id);
   }
 }

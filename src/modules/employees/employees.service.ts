@@ -5,6 +5,7 @@ import { InvalidInputError, NotFoundError } from '../../shared/errors/domain-err
 import { RESERVED_FIELD_NAMES } from './domain/employee-fields';
 import { employeeChanges, type EmployeeChanges } from './domain/employee-input';
 import type { EmployeeDto, EmployeeFieldDto } from './dto/employee.dto';
+import { BackupReason, EmployeeBackups } from './employee-backups.service';
 
 /** O que a tabela de funcionários do painel precisa numa ida só. */
 export interface EmployeeTable {
@@ -20,7 +21,10 @@ export interface EmployeeTable {
  */
 @Injectable()
 export class EmployeesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly backups: EmployeeBackups,
+  ) {}
 
   async table(organizationId: string): Promise<EmployeeTable> {
     const [fields, employees] = await Promise.all([
@@ -65,6 +69,10 @@ export class EmployeesService {
   async delete(organizationId: string, id: string): Promise<void> {
     const employee = await this.get(organizationId, id);
     const { aadObjectId } = employee;
+    await this.backups.create(
+      organizationId,
+      BackupReason.DELETE_EMPLOYEE(employee.name),
+    );
     if (!aadObjectId) {
       await this.prisma.employee.delete({ where: { id } });
       return;
@@ -127,6 +135,7 @@ export class EmployeesService {
         `O campo "${field.name}" é o campo de data da celebração "${usedBy.name}". Troque o campo dela antes.`,
       );
     }
+    await this.backups.create(organizationId, BackupReason.DELETE_FIELD(field.name));
     await this.prisma.employeeField.delete({ where: { id } });
   }
 

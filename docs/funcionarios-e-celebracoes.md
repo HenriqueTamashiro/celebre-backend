@@ -35,6 +35,18 @@ Anúncios ──────┘
   ou **Importar planilha**.
 - Apagar um funcionário que veio da Microsoft o coloca em `directory_sync_exclusion`: a
   sincronização não o traz de volta.
+- Ninguém entra na tabela sozinho ao logar ou ao cadastrar um admin: só pela sincronização
+  (botão ou automática, se ligada), pela planilha ou pelo "+ Novo funcionário".
+- **Backups:** antes de sincronizar, importar planilha, apagar um funcionário ou apagar uma
+  coluna, o servidor guarda uma cópia da tabela (pessoas com o mesmo id, colunas extras e a
+  lista de "apagados") em `employee_backup`. O botão **Backups** lista os 20 mais recentes, cria
+  um na hora e **restaura**: quem entrou depois sai, quem saiu volta e o que foi editado volta
+  ao valor antigo. A tabela de antes da restauração vira um backup novo, para desfazer.
+  - Edições célula a célula não geram backup (seriam muitos); use "Criar backup agora" antes
+    de uma rodada grande de edições.
+  - Não restaura se uma celebração usa uma coluna criada depois do backup (ela ficaria sem data).
+  - Quem é apagado pela restauração perde o histórico de posts: se a pessoa já teve a
+    celebração publicada hoje e for restaurada depois, pode sair de novo.
 
 ## Celebrações (`/celebracoes`)
 

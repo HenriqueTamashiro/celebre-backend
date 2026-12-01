@@ -61,6 +61,7 @@ model Organization {
   channels                AnnouncementChannel[]
   aiSettings              AiSettings?
   directorySyncExclusions DirectorySyncExclusion[]
+  employeeBackups         EmployeeBackup[]
 
   @@map("organization")
 }
@@ -291,4 +292,21 @@ model DirectorySyncExclusion {
 
   @@id([organizationId, aadObjectId])
   @@map("directory_sync_exclusion")
+}
+
+/// Cópia da tabela de funcionários (pessoas, colunas extras e a lista de "apagados"), para voltar
+/// atrás. Criada sozinha antes de sincronizar, importar ou apagar, e pelo botão do painel.
+model EmployeeBackup {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Ex.: "Antes de sincronizar com a Microsoft"
+  reason         String       @db.VarChar(200)
+  employeeCount  Int          @map("employee_count")
+  /// { version: 1, fields: [...], employees: [...], exclusions: [...] } (ver domain/employee-backup.ts)
+  data           Json
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@map("employee_backup")
 }

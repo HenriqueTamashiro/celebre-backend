@@ -3,6 +3,7 @@ import type { Employee } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CelebrationDate } from '../celebrations/domain/celebration-date';
 import { personKey } from './domain/person-key';
+import { BackupReason, EmployeeBackups } from './employee-backups.service';
 import {
   MicrosoftDirectory,
   type DirectoryPersonDates,
@@ -60,6 +61,7 @@ export class EmployeeDirectorySync {
   constructor(
     private readonly prisma: PrismaService,
     private readonly directory: MicrosoftDirectory,
+    private readonly backups: EmployeeBackups,
   ) {}
 
   /** Botão do painel: consulta a Microsoft com o login do admin. */
@@ -140,6 +142,8 @@ export class EmployeeDirectorySync {
       return { ...summary, synced: false, created: 0, updated: 0 };
     }
 
+    // Antes de gravar, a foto da tabela: o admin pode voltar atrás (Funcionários → Backups).
+    await this.backups.create(organizationId, BackupReason.SYNC);
     await this.prisma.$transaction([
       this.prisma.employee.createMany({
         data: toCreate.map((person) => ({

@@ -8,6 +8,7 @@ import {
 } from '../microsoft/microsoft-directory.service';
 import { personKey } from './domain/person-key';
 import type { ImportEmployeeRowDto } from './dto/employee.dto';
+import { BackupReason, EmployeeBackups } from './employee-backups.service';
 
 export type ImportRowStatus = 'ok' | 'duplicate' | 'error';
 
@@ -55,6 +56,7 @@ export class EmployeeImporter {
   constructor(
     private readonly prisma: PrismaService,
     private readonly directory: MicrosoftDirectory,
+    private readonly backups: EmployeeBackups,
   ) {}
 
   async import(
@@ -106,6 +108,7 @@ export class EmployeeImporter {
     if (errors > 0)
       throw new InvalidInputError('Corrija as linhas com erro antes de importar.');
 
+    await this.backups.create(organizationId, BackupReason.IMPORT);
     await this.prisma.employee.createMany({
       data: toCreate.map((row) => ({
         organizationId,
