@@ -4,6 +4,7 @@ import { DEFAULT_TONES, describeAiError } from './ai-models';
 import { AiSettingsService, type AiRuntimeConfig } from './ai-settings.service';
 import {
   DEFAULT_GREETING_LENGTH,
+  DEFAULT_PROMPT_TEMPLATE,
   FIRST_NAME_PLACEHOLDER,
   GREETING_LENGTHS,
   greetingProblem,
@@ -239,6 +240,8 @@ function tonesOf(style: GreetingStyle): string[] {
 export interface GreetingPromptPreview {
   system: string;
   prompt: string;
+  /** O pedido automático como modelo editável ({Ocasião}, {Tom}…): o ponto de partida de quem edita. */
+  defaultTemplate: string;
 }
 
 /**
@@ -259,6 +262,7 @@ export function greetingPromptPreview(request: GreetingRequest): GreetingPromptP
   return {
     system: systemPrompt(style.length, null),
     prompt: greetingPrompt(request, tone),
+    defaultTemplate: DEFAULT_PROMPT_TEMPLATE,
   };
 }
 

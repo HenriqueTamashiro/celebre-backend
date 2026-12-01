@@ -180,7 +180,14 @@ function ofTemplate(
 /** As partes de uma celebração que decidem a mensagem (também vale para um formulário não salvo). */
 export type TemplateMessageFields = Pick<
   CelebrationTemplate,
-  'preset' | 'name' | 'baseText' | 'useAi' | 'aiInstructions' | 'aiLength' | 'aiTones'
+  | 'preset'
+  | 'name'
+  | 'baseText'
+  | 'useAi'
+  | 'aiInstructions'
+  | 'aiPrompt'
+  | 'aiLength'
+  | 'aiTones'
 >;
 
 /**
@@ -200,6 +207,7 @@ export function templateMessage(
     baseText: template.baseText,
     useAi: template.useAi,
     aiInstructions: template.aiInstructions,
+    aiPrompt: template.aiPrompt,
     values,
     person,
     occasion,
@@ -210,7 +218,7 @@ export function templateMessage(
 
 export type NoticeMessageFields = Pick<
   Notice,
-  'title' | 'baseText' | 'useAi' | 'aiInstructions' | 'aiLength' | 'aiTones'
+  'title' | 'baseText' | 'useAi' | 'aiInstructions' | 'aiPrompt' | 'aiLength' | 'aiTones'
 >;
 
 /** A mensagem de um anúncio (sem pessoa). */
@@ -223,6 +231,7 @@ export function noticeMessage(
     baseText: notice.baseText,
     useAi: notice.useAi,
     aiInstructions: notice.aiInstructions,
+    aiPrompt: notice.aiPrompt,
     values,
     person: null,
     occasion: years ? `${yearsLabel(years)} de ${notice.title}` : notice.title,

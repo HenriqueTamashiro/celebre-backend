@@ -11,6 +11,7 @@ describe('mensagem de uma ocorrência', () => {
     baseText: '🎂 Feliz aniversário, {Nome}! Bora {Hobby}, {PrimeiroNome}?',
     useAi: true,
     aiInstructions: 'Cite o hobby: {Hobby}.',
+    aiPrompt: null,
     values: {
       Nome: 'Beatriz Monteiro',
       PrimeiroNome: 'Beatriz',

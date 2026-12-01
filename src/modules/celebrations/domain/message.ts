@@ -34,6 +34,8 @@ export interface MessageSource {
   baseText: string;
   useAi: boolean;
   aiInstructions: string | null;
+  /** Pedido à IA editado pelo admin. null: o pedido automático. */
+  aiPrompt: string | null;
   /** Valores dos marcadores ({Nome}, {Anos}, {Hobby}…). */
   values: Record<string, string>;
   /** Quem é celebrado. null nos anúncios. */
@@ -80,6 +82,10 @@ export function greetingRequestOf(source: MessageSource): GreetingRequest | null
       instructions: withPersonMarkers(source.aiInstructions, source),
     }),
     example: withPersonMarkers(source.baseText, source),
+    // {Hobby} e {Nome} também valem no pedido editado: o nome vira {pessoa} aqui.
+    ...(source.aiPrompt && {
+      promptTemplate: withPersonMarkers(source.aiPrompt, source),
+    }),
     style: source.style,
   };
 }

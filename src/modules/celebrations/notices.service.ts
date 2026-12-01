@@ -67,6 +67,7 @@ export class NoticesService {
       channelId: await requireOwnChannel(this.prisma, organizationId, dto.channelId),
       useAi: dto.useAi,
       aiInstructions: dto.aiInstructions?.trim() || null,
+      aiPrompt: dto.aiPrompt?.trim() || null,
       aiLength: dto.aiLength,
       aiTones: normalizeTones(dto.aiTones),
       baseText: dto.baseText.trim(),

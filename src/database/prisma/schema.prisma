@@ -154,6 +154,8 @@ model CelebrationTemplate {
   /// true: a IA escreve a mensagem (o texto-base é o plano B); false: publica o texto-base.
   useAi          Boolean              @default(true) @map("use_ai")
   aiInstructions String?              @map("ai_instructions") @db.VarChar(500)
+  /// Pedido à IA editado no painel. null: o pedido automático.
+  aiPrompt       String?              @map("ai_prompt") @db.VarChar(2000)
   /// Tamanho da mensagem da IA: SHORT, MEDIUM ou LONG (ver GREETING_LENGTHS).
   aiLength       String               @default("LONG") @map("ai_length") @db.VarChar(10)
   /// Tons sorteados a cada mensagem. Vazio: os tons padrão.
@@ -186,6 +188,8 @@ model Notice {
   channel        AnnouncementChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
   useAi          Boolean              @default(false) @map("use_ai")
   aiInstructions String?              @map("ai_instructions") @db.VarChar(500)
+  /// Pedido à IA editado no painel. null: o pedido automático.
+  aiPrompt       String?              @map("ai_prompt") @db.VarChar(2000)
   aiLength       String               @default("LONG") @map("ai_length") @db.VarChar(10)
   aiTones        String[]             @default([]) @map("ai_tones")
   baseText       String               @map("base_text") @db.VarChar(1000)

@@ -48,6 +48,7 @@ describe('DailyCelebrationAnnouncer', () => {
         baseText: 'Oi {Nome}',
         useAi: false,
         aiInstructions: null,
+        aiPrompt: null,
         values: { Nome: 'Beatriz Monteiro' },
         person: { name: 'Beatriz Monteiro', aadObjectId: null },
         occasion: 'aniversário',

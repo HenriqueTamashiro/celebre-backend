@@ -42,6 +42,7 @@ export function aTemplate(
     time: '09:00',
     useAi: false,
     aiInstructions: null,
+    aiPrompt: null,
     aiLength: 'LONG',
     aiTones: [],
     baseText: 'Hoje é aniversário de {Nome}!',

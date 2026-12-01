@@ -91,6 +91,7 @@ function styleFields(dto: AiPreviewDto) {
     baseText: dto.baseText,
     useAi: true,
     aiInstructions: dto.aiInstructions?.trim() || null,
+    aiPrompt: dto.aiPrompt?.trim() || null,
     aiLength: dto.aiLength,
     aiTones: dto.aiTones,
   };

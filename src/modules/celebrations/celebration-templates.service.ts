@@ -125,6 +125,7 @@ export class CelebrationTemplatesService {
       time: dto.time,
       useAi: dto.useAi,
       aiInstructions: dto.aiInstructions?.trim() || null,
+      aiPrompt: dto.aiPrompt?.trim() || null,
       aiLength: dto.aiLength,
       aiTones: normalizeTones(dto.aiTones),
       baseText: dto.baseText.trim(),

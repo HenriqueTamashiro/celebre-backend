@@ -24,6 +24,7 @@ import { GREETING_LENGTHS, type GreetingLength } from '../../greetings/greeting-
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const TIME_MESSAGE = { message: 'Informe o horário no formato 09:00.' };
 const LENGTHS = Object.keys(GREETING_LENGTHS);
+const MAX_PROMPT_LENGTH = 2000;
 
 /** Estilo da mensagem da IA, igual em celebrações e anúncios. */
 class MessageStyleDto {
@@ -37,6 +38,12 @@ class MessageStyleDto {
   @IsNotEmpty({ each: true })
   @MaxLength(MAX_TONE_LENGTH, { each: true })
   aiTones: string[];
+
+  /** Pedido à IA editado no painel ({Ocasião}, {Tom}…). null/vazio: o pedido automático. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_PROMPT_LENGTH)
+  aiPrompt?: string | null;
 }
 
 /**

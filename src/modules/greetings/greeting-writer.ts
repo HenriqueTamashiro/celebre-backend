@@ -23,6 +23,11 @@ export interface GreetingRequest {
   /** O texto-base da celebração, como referência de conteúdo. Ex.: "Hoje celebramos {pessoa}!" */
   example?: string;
   /**
+   * Pedido escrito pelo admin, com {Ocasião}, {Orientações}, {Texto-base} e {Tom}.
+   * Ausente: o pedido automático. Os marcadores da pessoa já chegam trocados.
+   */
+  promptTemplate?: string;
+  /**
    * Estilo da celebração (tamanho e tons sorteados). Ausente: vale o estilo padrão da
    * empresa (só o botão "Testar" da aba de IA usa assim).
    */
@@ -45,11 +50,59 @@ export interface GreetingStyle {
  *   Tom: caloroso
  */
 export function greetingPrompt(request: GreetingRequest, tone: string): string {
+  if (request.promptTemplate?.trim()) return customPrompt(request, tone);
   const lines = [`<ocasiao>${request.occasion}</ocasiao>`];
   if (request.instructions)
     lines.push(`<orientacoes>${request.instructions}</orientacoes>`);
   if (request.example) lines.push(`<texto_base>${request.example}</texto_base>`);
   lines.push(`Tom: ${tone}`);
+  if (request.requiredText) lines.push(`Texto obrigatório: ${request.requiredText}`);
+  return lines.join('\n');
+}
+
+/**
+ * Variáveis do pedido editável. O admin escreve `{Tom}` e o código troca pelo tom
+ * sorteado; os marcadores da pessoa ({Nome}, {Hobby}…) já foram trocados antes.
+ */
+export const PROMPT_VARIABLES = ['Ocasião', 'Orientações', 'Texto-base', 'Tom'] as const;
+
+/** O pedido automático escrito como modelo: o ponto de partida de quem edita. */
+export const DEFAULT_PROMPT_TEMPLATE = [
+  '<ocasiao>{Ocasião}</ocasiao>',
+  '<orientacoes>{Orientações}</orientacoes>',
+  '<texto_base>{Texto-base}</texto_base>',
+  'Tom: {Tom}',
+].join('\n');
+
+const PROMPT_VARIABLE = new RegExp(`\\{(${PROMPT_VARIABLES.join('|')})\\}`, 'g');
+
+/**
+ * Pedido escrito pelo admin. As regras fixas (system prompt) e a conferência da resposta
+ * continuam valendo: o admin muda o PEDIDO, não as proteções.
+ *
+ *   modelo  "Escreva para {Ocasião}. Tom: {Tom}. Use: {Texto-base}"
+ *   →       "Escreva para aniversário de uma pessoa do time. Tom: caloroso. Use: 🎂 Hoje é…"
+ *
+ * - Uma só passada (`replace` com regex): um texto-base que contenha "{Tom}" não é trocado
+ *   de novo.
+ * - Linha que ficou só com marcações vazias (ex.: "<orientacoes></orientacoes>" sem
+ *   orientações) sai do pedido.
+ * - Sem {Tom} no modelo, o tom vai numa linha no fim (o sorteio continua valendo).
+ * - "Texto obrigatório" sempre vai: a resposta é recusada se não trouxer esse texto.
+ */
+function customPrompt(request: GreetingRequest, tone: string): string {
+  const template = request.promptTemplate!.trim();
+  const values: Record<(typeof PROMPT_VARIABLES)[number], string> = {
+    Ocasião: request.occasion,
+    Orientações: request.instructions ?? '',
+    'Texto-base': request.example ?? '',
+    Tom: tone,
+  };
+  const lines = template
+    .replace(PROMPT_VARIABLE, (_, name: keyof typeof values) => values[name])
+    .split('\n')
+    .filter((line) => !/^\s*<(\w+)>\s*<\/\1>\s*$/.test(line));
+  if (!template.includes('{Tom}')) lines.push(`Tom: ${tone}`);
   if (request.requiredText) lines.push(`Texto obrigatório: ${request.requiredText}`);
   return lines.join('\n');
 }
