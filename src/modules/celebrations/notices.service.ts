@@ -3,7 +3,8 @@ import { NoticeRecurrence, type Notice } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvalidInputError, NotFoundError } from '../../shared/errors/domain-errors';
 import { normalizeTones } from '../greetings/ai-settings.service';
-import { requireOwnChannel } from './celebration-templates.service';
+import { ImageStorage } from '../uploads/image-storage.service';
+import { requireOwnChannel, resolveMentions } from './celebration-templates.service';
 import { CelebrationDate } from './domain/celebration-date';
 import type { NoticeDto } from './dto/celebration-template.dto';
 
@@ -13,7 +14,10 @@ import type { NoticeDto } from './dto/celebration-template.dto';
  */
 @Injectable()
 export class NoticesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly images: ImageStorage,
+  ) {}
 
   /** Na ordem do calendário: janeiro → dezembro. */
   list(organizationId: string): Promise<Notice[]> {
@@ -71,6 +75,13 @@ export class NoticesService {
       aiLength: dto.aiLength,
       aiTones: normalizeTones(dto.aiTones),
       baseText: dto.baseText.trim(),
+      mentions: await resolveMentions(
+        this.prisma,
+        organizationId,
+        dto.baseText,
+        dto.mentions,
+      ),
+      imageFile: await this.images.requireOwn(organizationId, dto.imageFile),
     };
   }
 }

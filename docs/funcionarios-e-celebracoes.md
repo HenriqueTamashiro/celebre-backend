@@ -72,6 +72,25 @@ Datas que não dependem de funcionário: **todo ano** (dia/mês, com ano opciona
 `{Anos}`) ou **uma vez só** (data completa). Também têm canal, horário, texto-base e IA.
 Marcadores: `{Título}`, `{Anos}`, `{Data}`.
 
+## Pessoas marcadas e imagem (celebrações e anúncios)
+
+- **@ Marcar pessoa:** abre a lista de funcionários com conta Microsoft. O texto-base recebe
+  `{@Diego Manarelli}`, que no Teams vira a @menção (o Diego é notificado).
+  - O painel manda só o `aadObjectId`; o backend confere se a pessoa é funcionário da
+    MESMA empresa e pega o nome do cadastro.
+  - Para a IA, a marcação vira `{marcado1}` (o nome não sai do servidor, como o `{pessoa}`).
+    O pedido ganha a linha "Marcações obrigatórias", e a resposta sem a marcação é recusada
+    (sai o texto-base).
+  - Até 10 pessoas. Quem sai do texto sai da lista ao salvar.
+- **Imagem:** PNG, JPEG ou GIF, até 3 MB, enviada em `POST /uploads/images` e mostrada abaixo
+  do texto do card.
+  - Fica em `CELEBRE_UPLOADS_DIR/<organização>/<uuid>.<ext>`; o tipo é conferido pelos bytes.
+  - O Teams baixa a imagem por `CELEBRE_PUBLIC_URL/uploads/…`, um link **público** e
+    impossível de adivinhar. Não use imagens confidenciais.
+  - Sem `CELEBRE_PUBLIC_URL`, o post sai sem a imagem (aviso no log).
+  - O nginx precisa aceitar o envio: `client_max_body_size 4m;` (o padrão é 1 MB).
+  - Faça backup da pasta junto com o banco.
+
 ## Agenda (`/agenda`)
 
 Calendário de 5 semanas com tudo o que será (ou já foi) publicado. Clicar num item mostra o

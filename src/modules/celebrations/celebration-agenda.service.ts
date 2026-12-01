@@ -33,6 +33,7 @@ import {
   yearsLabel,
   type MessageSource,
 } from './domain/message';
+import { mentionsOf } from './domain/mentions';
 import { noticeKey, templateKey, type Occurrence } from './domain/occurrence';
 import { PRESET_OCCASIONS } from './domain/presets';
 
@@ -188,6 +189,8 @@ export type TemplateMessageFields = Pick<
   | 'aiPrompt'
   | 'aiLength'
   | 'aiTones'
+  | 'mentions'
+  | 'imageFile'
 >;
 
 /**
@@ -213,12 +216,22 @@ export function templateMessage(
     occasion,
     requiredText: years ? yearsLabel(years) : null,
     style: styleOf(template),
+    mentions: mentionsOf(template.mentions),
+    imageFile: template.imageFile,
   };
 }
 
 export type NoticeMessageFields = Pick<
   Notice,
-  'title' | 'baseText' | 'useAi' | 'aiInstructions' | 'aiPrompt' | 'aiLength' | 'aiTones'
+  | 'title'
+  | 'baseText'
+  | 'useAi'
+  | 'aiInstructions'
+  | 'aiPrompt'
+  | 'aiLength'
+  | 'aiTones'
+  | 'mentions'
+  | 'imageFile'
 >;
 
 /** A mensagem de um anúncio (sem pessoa). */
@@ -237,6 +250,8 @@ export function noticeMessage(
     occasion: years ? `${yearsLabel(years)} de ${notice.title}` : notice.title,
     requiredText: years ? yearsLabel(years) : null,
     style: styleOf(notice),
+    mentions: mentionsOf(notice.mentions),
+    imageFile: notice.imageFile,
   };
 }
 

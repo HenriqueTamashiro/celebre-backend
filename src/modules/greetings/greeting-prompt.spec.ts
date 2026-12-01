@@ -71,6 +71,8 @@ describe('pedido à IA', () => {
       useAi: true,
       aiInstructions: null,
       aiPrompt: 'Fale de {Hobby} para {Nome} ({PrimeiroNome}). Tom: {Tom}',
+      mentions: [],
+      imageFile: null,
       values: { Nome: 'Beatriz Monteiro', PrimeiroNome: 'Beatriz', Hobby: 'fotografia' },
       person: { name: 'Beatriz Monteiro', aadObjectId: 'aad-bia' },
       occasion: 'aniversário',

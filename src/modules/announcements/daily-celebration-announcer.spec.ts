@@ -49,6 +49,8 @@ describe('DailyCelebrationAnnouncer', () => {
         useAi: false,
         aiInstructions: null,
         aiPrompt: null,
+        mentions: [],
+        imageFile: null,
         values: { Nome: 'Beatriz Monteiro' },
         person: { name: 'Beatriz Monteiro', aadObjectId: null },
         occasion: 'aniversário',

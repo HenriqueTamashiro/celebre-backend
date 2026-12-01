@@ -37,6 +37,21 @@ export function title(value: string): CardElement {
   return text(value, { size: 'Large', weight: 'Bolder' });
 }
 
+/**
+ * Imagem por link: o Teams baixa a imagem do nosso servidor. 360px de largura cabe bem no
+ * card; `allowExpand` deixa abrir em tamanho grande ao clicar.
+ */
+export function image(url: string, altText: string): CardElement {
+  return {
+    type: 'Image',
+    url,
+    altText,
+    width: '360px',
+    spacing: 'Medium',
+    msTeams: { allowExpand: true },
+  };
+}
+
 export function subtle(value: string): CardElement {
   return text(value, { isSubtle: true, spacing: 'None' });
 }

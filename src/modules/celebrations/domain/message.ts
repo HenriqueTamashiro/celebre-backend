@@ -7,6 +7,12 @@ import {
   type GreetingRequest,
   type GreetingStyle,
 } from '../../greetings/greeting-writer';
+import {
+  MENTION_MARKER,
+  withMentionMarkers,
+  withMentionNames,
+  type Mention,
+} from './mentions';
 
 /** 1 → "1 ano", 6 → "6 anos" */
 export function yearsLabel(years: number): string {
@@ -46,6 +52,10 @@ export interface MessageSource {
   requiredText: string | null;
   /** Tamanho e tons da mensagem da IA, escolhidos na celebração (ou no anúncio). */
   style: GreetingStyle;
+  /** Pessoas marcadas com {@Nome} no texto-base. */
+  mentions: Mention[];
+  /** Imagem do post ("<organização>/<arquivo>"). null: sem imagem. */
+  imageFile: string | null;
 }
 
 /** Valor desconhecido no banco (ex.: editado à mão) volta para o padrão. */
@@ -58,10 +68,12 @@ export function styleOf(row: { aiLength: string; aiTones: string[] }): GreetingS
 }
 
 /**
- * O texto com {pessoa} e {primeiro_nome} no lugar do nome: é assim que ele vai para a IA
- * (o nome nunca sai do servidor) e é assim que o card coloca a @menção.
+ * O texto com {pessoa}, {primeiro_nome} e {marcado1}… no lugar dos nomes: é assim que ele
+ * vai para a IA (nome nenhum sai do servidor) e é assim que o card coloca as @menções.
  */
 export function withPersonMarkers(text: string, source: MessageSource): string {
+  // As marcações primeiro: "{@Diego}" não pode ser confundido com um {Marcador}.
+  text = withMentionMarkers(text, source.mentions);
   if (!source.person) return fillPlaceholders(text, source.values);
   const values = {
     ...source.values,
@@ -74,6 +86,9 @@ export function withPersonMarkers(text: string, source: MessageSource): string {
 /** O pedido à IA; null quando a ocorrência publica o texto-base. */
 export function greetingRequestOf(source: MessageSource): GreetingRequest | null {
   if (!source.useAi) return null;
+  const example = withPersonMarkers(source.baseText, source);
+  // Quem foi marcado no texto-base precisa continuar marcado no texto da IA.
+  const mentionMarkers = [...new Set(example.match(MENTION_MARKER) ?? [])];
   return {
     occasion: source.occasion,
     mentionsPerson: source.person !== null,
@@ -81,7 +96,8 @@ export function greetingRequestOf(source: MessageSource): GreetingRequest | null
     ...(source.aiInstructions && {
       instructions: withPersonMarkers(source.aiInstructions, source),
     }),
-    example: withPersonMarkers(source.baseText, source),
+    example,
+    ...(mentionMarkers.length > 0 && { mentionMarkers }),
     // {Hobby} e {Nome} também valem no pedido editado: o nome vira {pessoa} aqui.
     ...(source.aiPrompt && {
       promptTemplate: withPersonMarkers(source.aiPrompt, source),
@@ -92,5 +108,5 @@ export function greetingRequestOf(source: MessageSource): GreetingRequest | null
 
 /** Texto com os nomes de verdade (prévia do painel; o card do Teams usa a @menção). */
 export function previewText(text: string, source: MessageSource): string {
-  return fillPlaceholders(text, source.values);
+  return fillPlaceholders(withMentionNames(text), source.values);
 }

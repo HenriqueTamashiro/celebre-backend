@@ -161,6 +161,11 @@ model CelebrationTemplate {
   /// Tons sorteados a cada mensagem. Vazio: os tons padrão.
   aiTones        String[]             @default([]) @map("ai_tones")
   baseText       String               @map("base_text") @db.VarChar(1000)
+  /// Pessoas marcadas com @ no texto-base: [{ "aadObjectId": "…", "name": "Diego Manarelli" }].
+  /// No texto, "{@Diego Manarelli}" vira a @menção no Teams.
+  mentions       Json                 @default("[]")
+  /// Imagem do post: "<organizationId>/<uuid>.jpg" dentro de CELEBRE_UPLOADS_DIR. null: sem imagem.
+  imageFile      String?              @map("image_file") @db.VarChar(100)
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -193,6 +198,11 @@ model Notice {
   aiLength       String               @default("LONG") @map("ai_length") @db.VarChar(10)
   aiTones        String[]             @default([]) @map("ai_tones")
   baseText       String               @map("base_text") @db.VarChar(1000)
+  /// Pessoas marcadas com @ no texto-base: [{ "aadObjectId": "…", "name": "Diego Manarelli" }].
+  /// No texto, "{@Diego Manarelli}" vira a @menção no Teams.
+  mentions       Json                 @default("[]")
+  /// Imagem do post: "<organizationId>/<uuid>.jpg" dentro de CELEBRE_UPLOADS_DIR. null: sem imagem.
+  imageFile      String?              @map("image_file") @db.VarChar(100)
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 

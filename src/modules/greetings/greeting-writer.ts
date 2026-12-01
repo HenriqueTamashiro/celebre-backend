@@ -23,6 +23,11 @@ export interface GreetingRequest {
   /** O texto-base da celebração, como referência de conteúdo. Ex.: "Hoje celebramos {pessoa}!" */
   example?: string;
   /**
+   * Pessoas marcadas no texto-base, sem nome: ["{marcado1}", "{marcado2}"]. Cada uma
+   * precisa aparecer no texto da IA (o card troca pela @menção).
+   */
+  mentionMarkers?: string[];
+  /**
    * Pedido escrito pelo admin, com {Ocasião}, {Orientações}, {Texto-base} e {Tom}.
    * Ausente: o pedido automático. Os marcadores da pessoa já chegam trocados.
    */
@@ -56,8 +61,17 @@ export function greetingPrompt(request: GreetingRequest, tone: string): string {
     lines.push(`<orientacoes>${request.instructions}</orientacoes>`);
   if (request.example) lines.push(`<texto_base>${request.example}</texto_base>`);
   lines.push(`Tom: ${tone}`);
+  return [...lines, ...requiredLines(request)].join('\n');
+}
+
+/** O que a resposta é obrigada a trazer (a conferência recusa sem isso). Vai sempre no fim. */
+function requiredLines(request: GreetingRequest): string[] {
+  const lines: string[] = [];
   if (request.requiredText) lines.push(`Texto obrigatório: ${request.requiredText}`);
-  return lines.join('\n');
+  if (request.mentionMarkers?.length) {
+    lines.push(`Marcações obrigatórias: ${request.mentionMarkers.join(', ')}`);
+  }
+  return lines;
 }
 
 /**
@@ -88,7 +102,7 @@ const PROMPT_VARIABLE = new RegExp(`\\{(${PROMPT_VARIABLES.join('|')})\\}`, 'g')
  * - Linha que ficou só com marcações vazias (ex.: "<orientacoes></orientacoes>" sem
  *   orientações) sai do pedido.
  * - Sem {Tom} no modelo, o tom vai numa linha no fim (o sorteio continua valendo).
- * - "Texto obrigatório" sempre vai: a resposta é recusada se não trouxer esse texto.
+ * - "Texto obrigatório" e "Marcações obrigatórias" sempre vão: a resposta é recusada sem eles.
  */
 function customPrompt(request: GreetingRequest, tone: string): string {
   const template = request.promptTemplate!.trim();
@@ -103,8 +117,7 @@ function customPrompt(request: GreetingRequest, tone: string): string {
     .split('\n')
     .filter((line) => !/^\s*<(\w+)>\s*<\/\1>\s*$/.test(line));
   if (!template.includes('{Tom}')) lines.push(`Tom: ${tone}`);
-  if (request.requiredText) lines.push(`Texto obrigatório: ${request.requiredText}`);
-  return lines.join('\n');
+  return [...lines, ...requiredLines(request)].join('\n');
 }
 
 export type GreetingLength = 'SHORT' | 'MEDIUM' | 'LONG';
@@ -199,11 +212,18 @@ export function greetingProblem(
   // Modelos às vezes "escorregam" para outro alfabeto no meio da frase (ex.: uma palavra em russo).
   if (FOREIGN_SCRIPT.test(text)) return 'tem palavras em outro alfabeto';
   // "tê-{primeiro_nome}" vira "tê-Maria": o marcador precisa ser uma palavra solta.
-  if (/[\p{L}-]\{(pessoa|primeiro_nome)\}/u.test(text))
+  if (/[\p{L}-]\{(pessoa|primeiro_nome|marcado\d+)\}/u.test(text))
     return 'grudou um marcador em outra palavra';
   if (request.requiredText && !text.includes(request.requiredText)) {
     return `não tem o texto obrigatório "${request.requiredText}"`;
   }
+  const markers = request.mentionMarkers ?? [];
+  const missing = markers.find((marker) => !text.includes(marker));
+  if (missing) return `tirou a marcação ${missing}`;
+  const invented = (text.match(/\{marcado\d+\}/g) ?? []).find(
+    (marker) => !markers.includes(marker),
+  );
+  if (invented) return `inventou a marcação ${invented}`;
 
   const mentions = text.split(PERSON_PLACEHOLDER).length - 1;
   const firstNames = text.split(FIRST_NAME_PLACEHOLDER).length - 1;

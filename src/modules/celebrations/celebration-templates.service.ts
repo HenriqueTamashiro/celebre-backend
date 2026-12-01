@@ -5,6 +5,8 @@ import { InvalidInputError, NotFoundError } from '../../shared/errors/domain-err
 import { dateFieldName } from '../employees/domain/employee-fields';
 import { normalizeTones } from '../greetings/ai-settings.service';
 import { DEFAULT_GREETING_LENGTH } from '../greetings/greeting-writer';
+import { ImageStorage } from '../uploads/image-storage.service';
+import { mentionedNames, type Mention } from './domain/mentions';
 import { PRESETS } from './domain/presets';
 import type { CelebrationTemplateDto } from './dto/celebration-template.dto';
 
@@ -17,7 +19,10 @@ import type { CelebrationTemplateDto } from './dto/celebration-template.dto';
  */
 @Injectable()
 export class CelebrationTemplatesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly images: ImageStorage,
+  ) {}
 
   /**
    * Cria as celebrações padrão que faltam. `skipDuplicates` + a @@unique(organização, preset):
@@ -129,6 +134,13 @@ export class CelebrationTemplatesService {
       aiLength: dto.aiLength,
       aiTones: normalizeTones(dto.aiTones),
       baseText: dto.baseText.trim(),
+      mentions: await resolveMentions(
+        this.prisma,
+        organizationId,
+        dto.baseText,
+        dto.mentions,
+      ),
+      imageFile: await this.images.requireOwn(organizationId, dto.imageFile),
     };
   }
 }
@@ -145,4 +157,36 @@ export async function requireOwnChannel(
   });
   if (count === 0) throw new InvalidInputError('Canal não encontrado.');
   return channelId;
+}
+
+/**
+ * Pessoas marcadas: o cliente manda o `aadObjectId`; só vale funcionário DESTA empresa,
+ * e o nome vem do cadastro. Quem não aparece mais no texto como "{@Nome}" sai da lista.
+ *
+ *   texto  "{@Diego Manarelli} já divulgou!"
+ *   pedido [{ aadObjectId: "9f1c…" }, { aadObjectId: "a7b2…" }]   (a7b2 foi apagado do texto)
+ *   salvo  [{ aadObjectId: "9f1c…", name: "Diego Manarelli" }]
+ */
+export async function resolveMentions(
+  prisma: PrismaService,
+  organizationId: string,
+  baseText: string,
+  requested: { aadObjectId: string }[] | undefined,
+): Promise<Mention[]> {
+  if (!requested?.length) return [];
+  const ids = [...new Set(requested.map((mention) => mention.aadObjectId))];
+  const employees = await prisma.employee.findMany({
+    where: { organizationId, aadObjectId: { in: ids } },
+    select: { aadObjectId: true, name: true },
+  });
+  if (employees.length !== ids.length) {
+    throw new InvalidInputError(
+      'Só dá para marcar funcionários da empresa com conta Microsoft.',
+    );
+  }
+  const names = mentionedNames(baseText);
+  return ids
+    .map((id) => employees.find((employee) => employee.aadObjectId === id)!)
+    .filter((employee) => names.includes(employee.name))
+    .map((employee) => ({ aadObjectId: employee.aadObjectId!, name: employee.name }));
 }

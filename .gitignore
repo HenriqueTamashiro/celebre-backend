@@ -5,3 +5,4 @@ coverage/
 *.log
 .devtunnel/
 teams-app/build/
+/uploads/

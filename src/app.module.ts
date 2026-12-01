@@ -12,6 +12,7 @@ import { EmployeesModule } from './modules/employees/employees.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { TeamsModule } from './modules/teams/teams.module';
+import { UploadsModule } from './modules/uploads/uploads.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { HomeController } from './shared/home.controller';
 import { SharedModule } from './shared/shared.module';
@@ -31,6 +32,7 @@ import { SharedModule } from './shared/shared.module';
     ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 5 }] }),
     SharedModule,
     PrismaModule,
+    UploadsModule,
     OrganizationsModule,
     PlatformModule,
     TeamsModule,

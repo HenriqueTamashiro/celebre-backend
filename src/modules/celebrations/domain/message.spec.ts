@@ -12,6 +12,8 @@ describe('mensagem de uma ocorrência', () => {
     useAi: true,
     aiInstructions: 'Cite o hobby: {Hobby}.',
     aiPrompt: null,
+    mentions: [],
+    imageFile: null,
     values: {
       Nome: 'Beatriz Monteiro',
       PrimeiroNome: 'Beatriz',

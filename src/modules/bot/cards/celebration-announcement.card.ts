@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { CardFactory, type Activity } from 'botbuilder';
 import type { AnnouncementMessageFactory } from '../../announcements/announcement-message-factory';
+import { mentionMarker, type Mention } from '../../celebrations/domain/mentions';
 import {
   greetingRequestOf,
   withPersonMarkers,
@@ -14,22 +15,36 @@ import {
   PERSON_PLACEHOLDER,
   type GreetingWriter,
 } from '../../greetings/greeting-writer';
-import { cardContent, mentionEntity, mentionText, text, title } from './adaptive-cards';
+import { ImageStorage } from '../../uploads/image-storage.service';
+import {
+  cardContent,
+  image,
+  mentionEntity,
+  mentionText,
+  text,
+  title,
+} from './adaptive-cards';
 
 /**
  * O card publicado no canal. Implementa AnnouncementMessageFactory, a interface que o
  * agendador conhece.
  *
  * A mensagem vem da IA quando a celebração usa IA (e a IA da empresa está ligada); senão,
- * ou se a IA falhar, vem do texto-base. A @menção é sempre colocada aqui, pelo código.
+ * ou se a IA falhar, vem do texto-base. As @menções são sempre colocadas aqui, pelo código.
  *
  * Exemplo (Beatriz, celebração "Aniversário", texto-base "🎂 Hoje é aniversário de {Nome}!"):
  *   🎂 Aniversário
  *   🎂 Hoje é aniversário de @Beatriz Monteiro!
+ *
+ * Pessoas marcadas no texto-base ("{@Diego Manarelli}") também viram @menção, e a imagem
+ * da celebração (se houver) vai no fim do card.
  */
 @Injectable()
 export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
-  constructor(@Inject(GREETING_WRITER) private readonly writer: GreetingWriter) {}
+  constructor(
+    @Inject(GREETING_WRITER) private readonly writer: GreetingWriter,
+    private readonly images: ImageStorage,
+  ) {}
 
   async create(occurrence: Occurrence): Promise<Partial<Activity>> {
     const source = occurrence.message;
@@ -37,12 +52,26 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
     const fromAi = request
       ? await this.writer.write(occurrence.organizationId, request)
       : null;
-    const message = placePerson(
+    const withPerson = placePerson(
       fromAi ?? withPersonMarkers(source.baseText, source),
       source,
     );
 
+    // A menção da pessoa celebrada só entra se o texto tiver "<at>Nome</at>": o Teams
+    // recusa uma menção que não aparece no texto (um texto-base pode não citar o nome).
+    const person = source.person;
+    const celebrated: Mention | null =
+      person?.aadObjectId && withPerson.includes(mentionText(person.name))
+        ? { aadObjectId: person.aadObjectId, name: person.name }
+        : null;
+    const { message, mentioned } = placeMentions(
+      withPerson,
+      source.mentions,
+      celebrated?.aadObjectId,
+    );
+
     const lines = message.split('\n');
+    const imageUrl = source.imageFile ? this.images.publicUrlOf(source.imageFile) : null;
     const content = cardContent([
       title(`${occurrence.emoji} ${occurrence.title}`),
       // Cada linha vira um bloco: no Teams, um "\n" solto dentro do texto nem sempre quebra a linha.
@@ -52,16 +81,15 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
           spacing: index === 0 ? 'Default' : 'Small',
         }),
       ),
+      ...(imageUrl ? [image(imageUrl, occurrence.title)] : []),
     ]);
 
-    // A menção só entra se o texto tiver "<at>Nome</at>": o Teams recusa uma menção que
-    // não aparece no texto (um texto-base pode não citar o nome).
-    const person = source.person;
-    if (person?.aadObjectId && message.includes(mentionText(person.name))) {
-      // msteams.entities liga o "<at>Nome</at>" do texto à pessoa real no Teams.
+    const people = [...(celebrated ? [celebrated] : []), ...mentioned];
+    if (people.length > 0) {
+      // msteams.entities liga cada "<at>Nome</at>" do texto à pessoa real no Teams.
       content.msteams = {
         width: 'Full',
-        entities: [mentionEntity(person.name, person.aadObjectId)],
+        entities: people.map((who) => mentionEntity(who.name, who.aadObjectId)),
       };
     }
     return { attachments: [CardFactory.adaptiveCard(content)] };
@@ -81,4 +109,29 @@ function placePerson(message: string, source: MessageSource): string {
     .replace(PERSON_PLACEHOLDER, `**${reference}**`)
     .replaceAll(PERSON_PLACEHOLDER, `**${person.name}**`)
     .replaceAll(FIRST_NAME_PLACEHOLDER, firstNameOf(person.name));
+}
+
+/**
+ * Troca as marcações: 1º {marcado1} → **@Diego Manarelli** (menção que notifica);
+ * os outros {marcado1} → **Diego Manarelli**. Quem já foi mencionado como a pessoa
+ * celebrada (`skip`) fica só com o nome: uma menção por pessoa.
+ */
+function placeMentions(
+  text: string,
+  mentions: Mention[],
+  skip: string | undefined,
+): { message: string; mentioned: Mention[] } {
+  const mentioned: Mention[] = [];
+  let message = text;
+  mentions.forEach((mention, index) => {
+    const marker = mentionMarker(index);
+    if (!message.includes(marker)) return;
+    const notify = mention.aadObjectId !== skip;
+    const first = notify ? mentionText(mention.name) : mention.name;
+    message = message
+      .replace(marker, `**${first}**`)
+      .replaceAll(marker, `**${mention.name}**`);
+    if (notify) mentioned.push(mention);
+  });
+  return { message, mentioned };
 }

@@ -43,6 +43,8 @@ export function aTemplate(
     useAi: false,
     aiInstructions: null,
     aiPrompt: null,
+    mentions: [],
+    imageFile: null,
     aiLength: 'LONG',
     aiTones: [],
     baseText: 'Hoje é aniversário de {Nome}!',

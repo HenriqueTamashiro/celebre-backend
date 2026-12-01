@@ -16,17 +16,28 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { CelebrationRule, NoticeRecurrence } from '@prisma/client';
 import { MAX_TONE_LENGTH, MAX_TONES } from '../../greetings/ai-models';
 import { GREETING_LENGTHS, type GreetingLength } from '../../greetings/greeting-writer';
+import { MAX_MENTIONS } from '../domain/mentions';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const TIME_MESSAGE = { message: 'Informe o horário no formato 09:00.' };
 const LENGTHS = Object.keys(GREETING_LENGTHS);
 const MAX_PROMPT_LENGTH = 2000;
 
-/** Estilo da mensagem da IA, igual em celebrações e anúncios. */
+/**
+ * Pessoa marcada com @. Ao salvar, só o `aadObjectId` vale: o nome é lido do cadastro de
+ * funcionários (o cliente não escolhe o nome que aparece na menção).
+ */
+class MentionDto {
+  @IsString() @MinLength(1) @MaxLength(64) aadObjectId: string;
+  @IsString() @MinLength(1) @MaxLength(150) name: string;
+}
+
+/** Estilo da mensagem da IA, pessoas marcadas e imagem: igual em celebrações e anúncios. */
 class MessageStyleDto {
   @IsIn(LENGTHS, { message: 'Tamanho da mensagem inválido.' })
   aiLength: GreetingLength;
@@ -44,6 +55,20 @@ class MessageStyleDto {
   @IsString()
   @MaxLength(MAX_PROMPT_LENGTH)
   aiPrompt?: string | null;
+
+  /** Ex.: [{ "aadObjectId": "9f1c…", "name": "Diego Manarelli" }] para "{@Diego Manarelli}". */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_MENTIONS, { message: `No máximo ${MAX_MENTIONS} pessoas marcadas.` })
+  @ValidateNested({ each: true })
+  @Type(() => MentionDto)
+  mentions?: MentionDto[];
+
+  /** Nome devolvido por POST /uploads/images ("<org>/<uuid>.png"). null: sem imagem. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  imageFile?: string | null;
 }
 
 /**

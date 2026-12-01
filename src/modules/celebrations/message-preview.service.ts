@@ -9,6 +9,7 @@ import {
 import { FIRST_NAME_PLACEHOLDER, PERSON_PLACEHOLDER } from '../greetings/greeting-writer';
 import { noticeMessage, templateMessage } from './celebration-agenda.service';
 import { greetingRequestOf, type MessageSource } from './domain/message';
+import { markersToNames } from './domain/mentions';
 import type { AiPreviewDto } from './dto/celebration-template.dto';
 
 /** Nome usado quando ninguém tem a data preenchida ainda. */
@@ -59,7 +60,7 @@ export class MessagePreviewService {
           .replaceAll(PERSON_PLACEHOLDER, person.name)
           .replaceAll(FIRST_NAME_PLACEHOLDER, firstNameOf(person.name))
       : result.text;
-    return { ...result, text };
+    return { ...result, text: markersToNames(text, source.mentions) };
   }
 }
 
@@ -94,6 +95,12 @@ function styleFields(dto: AiPreviewDto) {
     aiPrompt: dto.aiPrompt?.trim() || null,
     aiLength: dto.aiLength,
     aiTones: dto.aiTones,
+    // Só para a prévia: os nomes nunca vão para a IA ({marcado1}…) e nada é publicado.
+    mentions: (dto.mentions ?? []).map(({ aadObjectId, name }) => ({
+      aadObjectId,
+      name,
+    })),
+    imageFile: null,
   };
 }
 
