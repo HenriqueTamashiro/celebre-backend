@@ -56,7 +56,36 @@ export class AnnouncementChannelsService {
         organizationId_channelId: { organizationId, channelId: registration.channelId },
       },
       create: { organizationId, channelId: registration.channelId, ...data },
-      update: data,
+      // Nome que não veio desta vez (o Teams não respondeu) não apaga o que já estava salvo.
+      update: {
+        ...data,
+        channelName: registration.channelName ?? undefined,
+        teamName: registration.teamName ?? undefined,
+      },
+    });
+  }
+
+  /** Evento "canal renomeado" do Teams. Canal que não recebe parabéns: nada muda. */
+  async renameChannel(
+    organizationId: string,
+    channelId: string,
+    channelName: string,
+  ): Promise<void> {
+    await this.prisma.announcementChannel.updateMany({
+      where: { organizationId, channelId },
+      data: { channelName },
+    });
+  }
+
+  /** Evento "equipe renomeada": vale para todos os canais cadastrados dessa equipe. */
+  async renameTeam(
+    organizationId: string,
+    teamId: string,
+    teamName: string,
+  ): Promise<void> {
+    await this.prisma.announcementChannel.updateMany({
+      where: { organizationId, teamId },
+      data: { teamName },
     });
   }
 

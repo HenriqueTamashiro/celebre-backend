@@ -5,6 +5,7 @@ import {
   channelDisplayName,
 } from '../../channels/announcement-channels.service';
 import { readTeamsChannelData } from '../../teams/teams-channel-data';
+import { withChannelNames } from '../../teams/teams-channel-names';
 import type { CommandInput } from '../turn/command-input';
 import { organizationIdOf } from '../turn/turn-organization';
 import type { CommandHandler } from './command-handler';
@@ -13,7 +14,8 @@ import type { CommandHandler } from './command-handler';
  * "@Celebre configurar canal" — escrito DENTRO do canal que deve receber os parabéns.
  *
  * De onde vem cada dado gravado:
- * - channelId/teamId/nomes → `activity.channelData` (enviado pelo Teams);
+ * - channelId/teamId → `activity.channelData` (enviado pelo Teams, só com os ids);
+ * - nomes da equipe e do canal → `withChannelNames` (pergunta ao Teams pelo bot);
  * - endereço (serviceUrl, bot) → `TurnContext.getConversationReference(activity)`;
  * - registeredBy → `activity.from.aadObjectId` (quem escreveu).
  *
@@ -33,18 +35,19 @@ export class ConfigureChannelCommand implements CommandHandler {
 
   async handle(context: TurnContext): Promise<void> {
     const { activity } = context;
-    const channelData = readTeamsChannelData(activity.channelData);
+    const ids = readTeamsChannelData(activity.channelData);
 
-    if (activity.conversation.conversationType !== 'channel' || !channelData.channelId) {
+    if (activity.conversation.conversationType !== 'channel' || !ids.channelId) {
       await context.sendActivity(
         'Use este comando dentro de um canal de time, mencionando o bot: `@Celebre configurar canal`.',
       );
       return;
     }
 
+    const channelData = await withChannelNames(context, ids);
     const reference = TurnContext.getConversationReference(activity);
     const channel = await this.channels.register(organizationIdOf(context), {
-      channelId: channelData.channelId,
+      channelId: ids.channelId,
       channelName: channelData.channelName,
       teamId: channelData.teamId,
       teamName: channelData.teamName,
@@ -52,7 +55,7 @@ export class ConfigureChannelCommand implements CommandHandler {
       conversationReference: {
         ...reference,
         activityId: undefined,
-        conversation: { ...activity.conversation, id: channelData.channelId },
+        conversation: { ...activity.conversation, id: ids.channelId },
       },
       registeredBy: activity.from.aadObjectId,
     });
