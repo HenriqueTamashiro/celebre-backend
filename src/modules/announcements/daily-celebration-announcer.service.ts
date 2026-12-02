@@ -25,7 +25,7 @@ import {
 
 /** Resultado de uma rodada, usado no log e na resposta do comando "anunciar hoje". */
 export interface AnnouncementSummary {
-  /** Ocorrências que já chegaram no horário (ou todas, no "anunciar hoje"). */
+  /** Ocorrências no horário (ou todas, no "anunciar hoje"). */
   celebrations: number;
   channels: number;
   sent: number;
@@ -37,15 +37,40 @@ export interface AnnouncementSummary {
 
 type Outcome = 'sent' | 'skipped' | 'failed';
 
+/** Padrão de CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES. */
+export const DEFAULT_WINDOW_MINUTES = 10;
+
+/**
+ * Chegou a hora de publicar? Só de `time` até `time + windowMinutes` (sem incluir o fim).
+ *
+ *   celebração 09:00, janela 10 min:
+ *     08:59 → não (ainda não chegou)     09:00 → sim     09:09 → sim (rodada atrasada, falha)
+ *     09:10 → não (passou: fica para a próxima ocorrência, ex.: o ano que vem)
+ *
+ * Assim, uma celebração das 09:00 criada (ou com o horário mudado) às 15:00 NÃO sai às 15:00.
+ */
+export function isDueNow(time: string, now: string, windowMinutes: number): boolean {
+  const late = minutesOf(now) - minutesOf(time);
+  return late >= 0 && late < windowMinutes;
+}
+
+/** "09:05" → 545 */
+function minutesOf(time: string): number {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
 /**
  * Publica nos canais de cada organização o que a Agenda prevê para hoje, no horário de
  * cada celebração.
  *
  * Fluxo de 17/11, com a Beatriz fazendo aniversário (celebração "Aniversário", 09:00, canal Geral):
- *   cron (a cada 5 min)  → announceAllOrganizations() → para cada empresa ACTIVE:
+ *   cron (a cada minuto) → announceAllOrganizations() → para cada empresa ACTIVE:
  *   09:00                → agenda de hoje = [Aniversário · Beatriz, 09:00]
- *                          09:00 <= 09:00 → já publicado hoje no Geral? não → card → grava post
- *   09:05                → já publicado? sim → pula
+ *                          09:00 está na janela (09:00–09:09)? sim → já publicado hoje no Geral?
+ *                          não → card → grava post
+ *   09:01                → já publicado? sim → pula
+ *   15:00                → fora da janela → nem olha (mesmo que tenha falhado de manhã)
  */
 @Injectable()
 export class DailyCelebrationAnnouncer implements OnModuleInit {
@@ -98,8 +123,8 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
   }
 
   /**
-   * Publica o que é de hoje e já chegou no horário. `force` (comando "anunciar hoje")
-   * publica tudo o que é de hoje, sem esperar o horário.
+   * Publica o que é de hoje e está no horário (isDueNow). `force` (comando "anunciar hoje")
+   * publica tudo o que é de hoje, sem olhar o horário.
    *
    * Nunca envia a mesma coisa duas vezes no mesmo dia e canal (tabela post).
    * Ocorrências e canais vêm da MESMA organização.
@@ -114,7 +139,13 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
       this.agenda.occurrences(organizationId, today, today),
       this.channels.listAll(organizationId),
     ]);
-    const due = force ? occurrences : occurrences.filter((item) => item.time <= now);
+    const windowMinutes = Number(
+      this.config.get<string>('CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES') ??
+        DEFAULT_WINDOW_MINUTES,
+    );
+    const due = force
+      ? occurrences
+      : occurrences.filter((item) => isDueNow(item.time, now, windowMinutes));
     const summary: AnnouncementSummary = {
       celebrations: due.length,
       channels: channels.length,

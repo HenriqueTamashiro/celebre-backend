@@ -8,7 +8,10 @@ import type { CelebrationAgenda } from '../celebrations/celebration-agenda.servi
 import type { Occurrence } from '../celebrations/domain/occurrence';
 import type { AnnouncementChannelsService } from '../channels/announcement-channels.service';
 import type { OrganizationsService } from '../organizations/organizations.service';
-import { DailyCelebrationAnnouncer } from './daily-celebration-announcer.service';
+import {
+  DailyCelebrationAnnouncer,
+  isDueNow,
+} from './daily-celebration-announcer.service';
 
 describe('DailyCelebrationAnnouncer', () => {
   const today = { year: 2026, month: 11, day: 17 };
@@ -92,7 +95,7 @@ describe('DailyCelebrationAnnouncer', () => {
       } as unknown as OrganizationsService,
       { create },
       { send },
-      {} as ConfigService,
+      { get: () => undefined } as unknown as ConfigService,
       {} as SchedulerRegistry,
     );
   });
@@ -128,6 +131,21 @@ describe('DailyCelebrationAnnouncer', () => {
 
     await announcer.announceToday(ORG_SOLO, { force: true });
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('passou da janela (ex.: criada às 15:00 para as 09:00): não publica', async () => {
+    now = '15:00';
+
+    expect((await announcer.announceToday(ORG_SOLO)).celebrations).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('janela: do horário até 10 minutos depois', () => {
+    expect(isDueNow('09:00', '08:59', 10)).toBe(false);
+    expect(isDueNow('09:00', '09:00', 10)).toBe(true);
+    expect(isDueNow('09:00', '09:09', 10)).toBe(true);
+    expect(isDueNow('09:00', '09:10', 10)).toBe(false);
+    expect(isDueNow('23:55', '00:02', 10)).toBe(false); // outro dia: outra agenda
   });
 
   it('não repete o que já saiu hoje no canal', async () => {
