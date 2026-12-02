@@ -23,8 +23,11 @@ import { MAX_TONE_LENGTH, MAX_TONES } from '../../greetings/ai-models';
 import { GREETING_LENGTHS, type GreetingLength } from '../../greetings/greeting-writer';
 import { MAX_MENTIONS } from '../domain/mentions';
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const TIME_MESSAGE = { message: 'Informe o horário no formato 09:00.' };
+/** De 5 em 5 minutos: 09:00, 09:05… 23:55 (o agendador publica em janelas de 5 minutos). */
+const TIME = /^([01]\d|2[0-3]):[0-5][05]$/;
+const TIME_MESSAGE = {
+  message: 'Informe o horário de 5 em 5 minutos (ex.: 09:00, 09:05, 09:10).',
+};
 const LENGTHS = Object.keys(GREETING_LENGTHS);
 const MAX_PROMPT_LENGTH = 2000;
 

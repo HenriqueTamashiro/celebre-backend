@@ -38,14 +38,14 @@ export interface AnnouncementSummary {
 type Outcome = 'sent' | 'skipped' | 'failed';
 
 /** Padrão de CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES. */
-export const DEFAULT_WINDOW_MINUTES = 10;
+export const DEFAULT_WINDOW_MINUTES = 5;
 
 /**
  * Chegou a hora de publicar? Só de `time` até `time + windowMinutes` (sem incluir o fim).
  *
- *   celebração 09:00, janela 10 min:
- *     08:59 → não (ainda não chegou)     09:00 → sim     09:09 → sim (rodada atrasada, falha)
- *     09:10 → não (passou: fica para a próxima ocorrência, ex.: o ano que vem)
+ *   celebração 09:00, janela 5 min (os horários são de 5 em 5: 09:00, 09:05…):
+ *     08:59 → não (ainda não chegou)     09:00 → sim     09:04 → sim (rodada atrasada, falha)
+ *     09:05 → não (passou: fica para a próxima ocorrência, ex.: o ano que vem)
  *
  * Assim, uma celebração das 09:00 criada (ou com o horário mudado) às 15:00 NÃO sai às 15:00.
  */
@@ -67,7 +67,7 @@ function minutesOf(time: string): number {
  * Fluxo de 17/11, com a Beatriz fazendo aniversário (celebração "Aniversário", 09:00, canal Geral):
  *   cron (a cada minuto) → announceAllOrganizations() → para cada empresa ACTIVE:
  *   09:00                → agenda de hoje = [Aniversário · Beatriz, 09:00]
- *                          09:00 está na janela (09:00–09:09)? sim → já publicado hoje no Geral?
+ *                          09:00 está na janela (09:00–09:04)? sim → já publicado hoje no Geral?
  *                          não → card → grava post
  *   09:01                → já publicado? sim → pula
  *   15:00                → fora da janela → nem olha (mesmo que tenha falhado de manhã)

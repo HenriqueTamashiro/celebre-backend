@@ -113,16 +113,18 @@ nome trocado por `{pessoa}`). Dá para copiar a mensagem e o prompt.
 
 O agendador roda a cada 5 minutos por padrão (`CELEBRE_ANNOUNCEMENT_CRON`; na VM, a cada minuto)
 e publica o que é de hoje e **está no horário**: do horário da celebração até
-`CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES` (padrão 10) minutos depois.
+`CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES` (padrão 5) minutos depois. O horário de cada
+celebração e anúncio é de **5 em 5 minutos** (09:00, 09:05, 09:10…): o formulário só oferece
+esses valores e a API recusa os outros.
 
 | Celebração das 09:00 | Publica? |
 |---|---|
-| rodada das 09:00 a 09:09 | sim (uma vez por canal) |
+| rodada das 09:00 a 09:04 | sim (uma vez por canal) |
 | criada ou com o horário mudado às 15:00 | **não**: espera a próxima ocorrência |
 | servidor fora do ar das 08:50 às 09:30 | não: passou da janela |
 
 Para publicar fora do horário, use o comando **"@Celebre anunciar hoje"** no Teams, que publica
-tudo o que é de hoje e ainda não saiu. A janela precisa ser maior que o intervalo do cron, senão
+tudo o que é de hoje e ainda não saiu. A janela precisa ser maior ou igual ao intervalo do cron, senão
 uma celebração pode cair entre duas rodadas e nunca sair.
 
 ## Migração dos dados antigos

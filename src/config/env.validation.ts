@@ -11,8 +11,9 @@ const DEFAULTS = {
   CELEBRE_ANNOUNCEMENT_CRON: '0 */5 * * * *',
   // Até quantos minutos depois do horário ainda publica (rodada atrasada, falha no Teams).
   // Passou disso, não sai: uma celebração das 09:00 criada às 15:00 espera a próxima vez.
-  // Precisa ser maior que o intervalo do cron acima.
-  CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES: '10',
+  // Os horários são de 5 em 5 minutos: com 5, cada horário tem a própria janela.
+  // Precisa ser maior ou igual ao intervalo do cron acima.
+  CELEBRE_ANNOUNCEMENT_WINDOW_MINUTES: '5',
   // 8h30: as datas novas da Microsoft já entram nos anúncios das 9h.
   CELEBRE_DIRECTORY_SYNC_CRON: '0 30 8 * * *',
   BOT_APP_TYPE: 'SingleTenant',

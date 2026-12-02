@@ -74,7 +74,7 @@ describe('DailyCelebrationAnnouncer', () => {
   let announcer: DailyCelebrationAnnouncer;
 
   beforeEach(() => {
-    now = '09:05';
+    now = '09:03';
     findUnique = jest.fn().mockResolvedValue(null);
     createPost = jest.fn().mockResolvedValue({});
     send = jest.fn().mockResolvedValue(undefined);
@@ -140,12 +140,12 @@ describe('DailyCelebrationAnnouncer', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('janela: do horário até 10 minutos depois', () => {
-    expect(isDueNow('09:00', '08:59', 10)).toBe(false);
-    expect(isDueNow('09:00', '09:00', 10)).toBe(true);
-    expect(isDueNow('09:00', '09:09', 10)).toBe(true);
-    expect(isDueNow('09:00', '09:10', 10)).toBe(false);
-    expect(isDueNow('23:55', '00:02', 10)).toBe(false); // outro dia: outra agenda
+  it('janela: do horário até 5 minutos depois', () => {
+    expect(isDueNow('09:00', '08:59', 5)).toBe(false);
+    expect(isDueNow('09:00', '09:00', 5)).toBe(true);
+    expect(isDueNow('09:00', '09:04', 5)).toBe(true);
+    expect(isDueNow('09:00', '09:05', 5)).toBe(false);
+    expect(isDueNow('23:55', '00:02', 5)).toBe(false); // outro dia: outra agenda
   });
 
   it('não repete o que já saiu hoje no canal', async () => {
