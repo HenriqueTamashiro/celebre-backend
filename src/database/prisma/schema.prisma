@@ -193,7 +193,7 @@ model Notice {
   time           String               @default("09:00") @db.VarChar(5)
   channelId      String?              @map("channel_id") @db.Uuid
   channel        AnnouncementChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
-  useAi          Boolean              @default(false) @map("use_ai")
+  useAi          Boolean              @default(true) @map("use_ai")
   aiInstructions String?              @map("ai_instructions") @db.VarChar(500)
   /// Pedido à IA editado no painel. null: o pedido automático.
   aiPrompt       String?              @map("ai_prompt") @db.VarChar(2000)
