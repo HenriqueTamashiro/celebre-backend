@@ -34,11 +34,29 @@ export class AiHttpError extends Error {
   }
 }
 
-export function createChatClient(provider: AiProvider, apiKey: string): ChatClient {
-  const { baseUrl } = AI_PROVIDERS[provider];
-  return baseUrl === null
-    ? new AnthropicChatClient(apiKey)
-    : new OpenAiCompatibleChatClient(provider, baseUrl, apiKey);
+/**
+ * endpoint: só o Azure usa (a origem do recurso, já validada por normalizeAzureEndpoint).
+ *
+ *   anthropic → SDK oficial
+ *   azure     → https://<recurso>.openai.azure.com/openai/v1 + cabeçalho "api-key"
+ *   demais    → baseUrl fixo do catálogo + "Authorization: Bearer <chave>"
+ */
+export function createChatClient(
+  provider: AiProvider,
+  apiKey: string,
+  endpoint: string | null = null,
+): ChatClient {
+  const info = AI_PROVIDERS[provider];
+  if (info.api === 'anthropic') return new AnthropicChatClient(apiKey);
+  if (info.api === 'azure') {
+    if (!endpoint) throw new Error('Endpoint do Azure não configurado.');
+    return new OpenAiCompatibleChatClient(provider, `${endpoint}/openai/v1`, {
+      'api-key': apiKey,
+    });
+  }
+  return new OpenAiCompatibleChatClient(provider, info.baseUrl!, {
+    authorization: `Bearer ${apiKey}`,
+  });
 }
 
 /** Anthropic: SDK oficial (Messages API). */
@@ -73,23 +91,20 @@ interface ChatCompletion {
 }
 
 /**
- * OpenAI, Gemini, DeepSeek, Mistral e OpenRouter: todos aceitam o formato Chat Completions.
- * Usa o fetch do Node (sem SDK extra): muda só o baseUrl e a chave no cabeçalho.
+ * OpenAI, Azure, Gemini, DeepSeek, Mistral e OpenRouter: todos aceitam o formato Chat
+ * Completions. Usa o fetch do Node (sem SDK extra): muda o baseUrl e o cabeçalho da chave.
  */
 class OpenAiCompatibleChatClient implements ChatClient {
   constructor(
     private readonly provider: AiProvider,
     private readonly baseUrl: string,
-    private readonly apiKey: string,
+    private readonly authHeaders: Record<string, string>,
   ) {}
 
   async complete(request: ChatRequest): Promise<ChatReply> {
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
-      },
+      headers: { 'content-type': 'application/json', ...this.authHeaders },
       body: JSON.stringify(this.bodyFor(request)),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -124,6 +139,10 @@ class OpenAiCompatibleChatClient implements ChatClient {
       // A OpenAI recusa max_tokens nos modelos de raciocínio; max_completion_tokens vale para todos.
       body.max_completion_tokens = 4000;
       if (/^(gpt-5|o\d)/.test(request.model)) body.reasoning_effort = request.effort;
+    } else if (this.provider === 'azure') {
+      // No Azure o "model" é o nome da implantação, que pode ser qualquer um: não dá para
+      // saber se o modelo raciocina, então reasoning_effort fica de fora (vale o padrão dele).
+      body.max_completion_tokens = 4000;
     } else {
       body.max_tokens = 4000;
     }

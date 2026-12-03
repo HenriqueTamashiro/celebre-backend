@@ -29,6 +29,7 @@ describe('AiGreetingWriter', () => {
       instructions: null,
       tones: ['caloroso'],
       apiKey: 'chave',
+      endpoint: null,
       ...overrides,
     };
     runtime = jest.fn().mockResolvedValue(config);
@@ -213,6 +214,51 @@ describe('AiGreetingWriter', () => {
         reasoning_effort: 'low',
       });
       expect(body).not.toHaveProperty('max_tokens');
+    });
+
+    it('no Azure chama o endpoint do recurso com o cabeçalho api-key', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(completion('Parabéns, {pessoa}!')),
+      );
+
+      await writerWith({
+        provider: 'azure',
+        model: 'minha-implantacao',
+        apiKey: 'azure-chave',
+        endpoint: 'https://meu-recurso.openai.azure.com',
+      }).write(ORG_SOLO, request);
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://meu-recurso.openai.azure.com/openai/v1/chat/completions');
+      expect(init.headers).toMatchObject({ 'api-key': 'azure-chave' });
+      expect(init.headers).not.toHaveProperty('authorization');
+      const body = JSON.parse(init.body as string) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        model: 'minha-implantacao',
+        max_completion_tokens: 4000,
+      });
+      expect(body).not.toHaveProperty('reasoning_effort');
+    });
+
+    it('no Azure, 404 explica que é o nome da implantação', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'DeploymentNotFound' } }), {
+            status: 404,
+          }),
+        ),
+      );
+
+      await writerWith({
+        provider: 'azure',
+        model: 'nao-existe',
+        endpoint: 'https://meu-recurso.openai.azure.com',
+      }).write(ORG_SOLO, request);
+
+      expect(recordFailure).toHaveBeenCalledWith(
+        ORG_SOLO,
+        expect.stringContaining('nome da implantação'),
+      );
     });
 
     it('resposta cortada (finish_reason=length) não é usada', async () => {

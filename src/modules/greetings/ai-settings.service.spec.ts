@@ -42,10 +42,30 @@ describe('AiSettingsService', () => {
             ),
           ),
           upsert: jest.fn(
-            ({ where, create }: { where: KeyWhere; create: Record<string, unknown> }) => {
+            ({
+              where,
+              create,
+              update,
+            }: {
+              where: KeyWhere;
+              create: Record<string, unknown>;
+              update: Record<string, unknown>;
+            }) => {
               const { organizationId, provider } = where.organizationId_provider;
-              keys.set(keyId(organizationId, provider), create);
-              return Promise.resolve(create);
+              const id = keyId(organizationId, provider);
+              const current = keys.get(id);
+              const row = current ? { ...current, ...update } : create;
+              keys.set(id, row);
+              return Promise.resolve(row);
+            },
+          ),
+          update: jest.fn(
+            ({ where, data }: { where: KeyWhere; data: Record<string, unknown> }) => {
+              const { organizationId, provider } = where.organizationId_provider;
+              const id = keyId(organizationId, provider);
+              const row = { ...keys.get(id), ...data };
+              keys.set(id, row);
+              return Promise.resolve(row);
             },
           ),
           deleteMany: jest.fn(
@@ -183,6 +203,7 @@ describe('AiSettingsService', () => {
       expect(view.providers.map((provider) => provider.id)).toEqual([
         'anthropic',
         'openai',
+        'azure',
         'gemini',
         'deepseek',
         'mistral',
@@ -281,6 +302,100 @@ describe('AiSettingsService', () => {
 
       await expect(serviceWith().runtime(ORG_SOLO)).resolves.toMatchObject({
         provider: 'anthropic',
+      });
+    });
+  });
+
+  describe('Azure OpenAI', () => {
+    const AZURE_KEY = 'azure-chave-do-recurso-0000abcd';
+
+    it('salva a chave com o endpoint e guarda só a origem do endereço', async () => {
+      const service = serviceWith();
+
+      const view = await service.update(ORG_SOLO, {
+        provider: 'azure',
+        apiKey: AZURE_KEY,
+        endpoint:
+          'https://Meu-Recurso.openai.azure.com/openai/deployments/x?api-version=1',
+        model: 'meu-gpt',
+      });
+
+      expect(view).toMatchObject({
+        provider: 'azure',
+        model: 'meu-gpt',
+        key: { source: 'panel', endpoint: 'https://meu-recurso.openai.azure.com' },
+      });
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        provider: 'azure',
+        apiKey: AZURE_KEY,
+        endpoint: 'https://meu-recurso.openai.azure.com',
+      });
+    });
+
+    it('sem endpoint, recusa salvar a chave', async () => {
+      await expect(
+        serviceWith().update(ORG_SOLO, { provider: 'azure', apiKey: AZURE_KEY }),
+      ).rejects.toBeInstanceOf(InvalidInputError);
+      expect(keys.size).toBe(0);
+    });
+
+    it.each([
+      'http://meu-recurso.openai.azure.com',
+      'https://169.254.169.254',
+      'https://exemplo.com',
+      'https://openai.azure.com.atacante.com',
+      'não é url',
+    ])('recusa endpoint fora do Azure: %s', async (endpoint) => {
+      await expect(
+        serviceWith().update(ORG_SOLO, {
+          provider: 'azure',
+          apiKey: AZURE_KEY,
+          endpoint,
+        }),
+      ).rejects.toBeInstanceOf(InvalidInputError);
+    });
+
+    it('troca só o endpoint, mantendo a chave', async () => {
+      const service = serviceWith();
+      await service.update(ORG_SOLO, {
+        provider: 'azure',
+        apiKey: AZURE_KEY,
+        endpoint: 'https://antigo.openai.azure.com',
+      });
+
+      await service.update(ORG_SOLO, {
+        endpoint: 'https://novo.cognitiveservices.azure.com',
+      });
+
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        apiKey: AZURE_KEY,
+        endpoint: 'https://novo.cognitiveservices.azure.com',
+      });
+    });
+
+    it('endpoint para um provedor que não usa endpoint é recusado', async () => {
+      await expect(
+        serviceWith().update(ORG_SOLO, { endpoint: 'https://x.openai.azure.com' }),
+      ).rejects.toBeInstanceOf(InvalidInputError);
+    });
+
+    it('pelo .env, precisa de AZURE_OPENAI_API_KEY e AZURE_OPENAI_ENDPOINT', async () => {
+      const semEndpoint = await serviceWith({ AZURE_OPENAI_API_KEY: AZURE_KEY }).view(
+        ORG_SOLO,
+      );
+      expect(semEndpoint.providers.find((p) => p.id === 'azure')?.key).toMatchObject({
+        source: 'none',
+        problem: expect.stringContaining('AZURE_OPENAI_ENDPOINT') as unknown,
+      });
+
+      const service = serviceWith({
+        AZURE_OPENAI_API_KEY: AZURE_KEY,
+        AZURE_OPENAI_ENDPOINT: 'https://recurso-env.openai.azure.com/',
+      });
+      await service.update(ORG_SOLO, { provider: 'azure' });
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        apiKey: AZURE_KEY,
+        endpoint: 'https://recurso-env.openai.azure.com',
       });
     });
   });

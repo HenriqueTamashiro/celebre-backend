@@ -72,6 +72,16 @@ export class UpdateAiSettingsDto {
   @Matches(/^\S{20,300}$/, { message: 'API key inválida.' })
   apiKey?: string;
 
+  /**
+   * Só no Azure OpenAI: o endereço do recurso (portal do Azure → Chaves e Ponto de
+   * Extremidade). Vai junto com a apiKey ou sozinho, para corrigir só o endereço.
+   * O service confere se é https e de um domínio do Azure.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  endpoint?: string;
+
   /** true: apaga a chave do painel daquele provedor (volta a valer a do .env, se houver). */
   @IsOptional()
   @IsBoolean()

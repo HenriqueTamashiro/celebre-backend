@@ -5,10 +5,14 @@
  * Só a Anthropic usa SDK próprio. Os outros falam o formato "Chat Completions" da OpenAI,
  * que virou padrão: muda só o endereço (baseUrl). Para incluir mais um provedor compatível,
  * basta acrescentar uma entrada aqui.
+ *
+ * O Azure OpenAI é o único sem endereço fixo: cada empresa tem o próprio recurso
+ * (https://<recurso>.openai.azure.com), salvo junto com a chave.
  */
 export const AI_PROVIDER_IDS = [
   'anthropic',
   'openai',
+  'azure',
   'gemini',
   'deepseek',
   'mistral',
@@ -26,6 +30,17 @@ export interface AiModelOption {
   hint: string;
 }
 
+/** Como o servidor fala com o provedor. */
+export type AiApiKind = 'anthropic' | 'openai-compatible' | 'azure';
+
+/** Provedores cujo endereço muda por empresa (Azure): o painel pede o endpoint. */
+export interface AiEndpointInfo {
+  /** Variável do .env com o endpoint, usada junto com a chave do .env. */
+  envVar: string;
+  placeholder: string;
+  hint: string;
+}
+
 export interface AiProviderInfo {
   id: AiProvider;
   name: string;
@@ -37,8 +52,11 @@ export interface AiProviderInfo {
   billingUrl: string;
   /** Começo típico da chave, para o campo do painel. */
   keyPlaceholder: string;
-  /** Endereço da API compatível com a OpenAI. null: usa o SDK da Anthropic. */
+  api: AiApiKind;
+  /** Endereço fixo da API compatível com a OpenAI. null: Anthropic (SDK) ou Azure (endpoint). */
   baseUrl: string | null;
+  /** Só no Azure: o endpoint do recurso, informado pela empresa. */
+  endpoint: AiEndpointInfo | null;
   /**
    * Sugestões do painel. O primeiro é o padrão ao trocar de provedor. O admin também
    * pode digitar outro ID: os provedores lançam modelos o tempo todo.
@@ -54,7 +72,9 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
     keyUrl: 'https://platform.claude.com',
     billingUrl: 'platform.claude.com → Plans & Billing',
     keyPlaceholder: 'sk-ant-...',
+    api: 'anthropic',
     baseUrl: null,
+    endpoint: null,
     models: [
       {
         id: 'claude-haiku-5-5',
@@ -75,10 +95,34 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
     keyUrl: 'https://platform.openai.com/api-keys',
     billingUrl: 'platform.openai.com → Billing',
     keyPlaceholder: 'sk-...',
+    api: 'openai-compatible',
     baseUrl: 'https://api.openai.com/v1',
+    endpoint: null,
     models: [
       { id: 'gpt-5-mini', name: 'GPT-5 mini', hint: 'Rápido e barato.' },
       { id: 'gpt-5', name: 'GPT-5', hint: 'Mais elaborado; custa mais por frase.' },
+    ],
+  },
+  azure: {
+    id: 'azure',
+    name: 'Azure OpenAI',
+    envVar: 'AZURE_OPENAI_API_KEY',
+    keyUrl: 'https://portal.azure.com',
+    billingUrl: 'portal.azure.com → Gerenciamento de Custos',
+    keyPlaceholder: 'KEY 1 do recurso',
+    api: 'azure',
+    baseUrl: null,
+    endpoint: {
+      envVar: 'AZURE_OPENAI_ENDPOINT',
+      placeholder: 'https://meu-recurso.openai.azure.com',
+      hint: 'No portal do Azure: recurso do Azure OpenAI → Chaves e Ponto de Extremidade.',
+    },
+    models: [
+      {
+        id: 'gpt-5-mini',
+        name: 'Implantação "gpt-5-mini"',
+        hint: 'No Azure, o modelo é o NOME DA IMPLANTAÇÃO (deployment). Se a sua tem outro nome, escolha "Outro modelo" e digite-o.',
+      },
     ],
   },
   gemini: {
@@ -88,7 +132,9 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
     keyUrl: 'https://aistudio.google.com/apikey',
     billingUrl: 'aistudio.google.com → Billing',
     keyPlaceholder: 'AIza...',
+    api: 'openai-compatible',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    endpoint: null,
     models: [
       {
         id: 'gemini-flash-lite-latest',
@@ -109,7 +155,9 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
     keyUrl: 'https://platform.deepseek.com/api_keys',
     billingUrl: 'platform.deepseek.com → Top up',
     keyPlaceholder: 'sk-...',
+    api: 'openai-compatible',
     baseUrl: 'https://api.deepseek.com/v1',
+    endpoint: null,
     models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat', hint: 'Muito barato.' }],
   },
   mistral: {
@@ -119,7 +167,9 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
     keyUrl: 'https://console.mistral.ai/api-keys',
     billingUrl: 'console.mistral.ai → Billing',
     keyPlaceholder: 'chave da Mistral',
+    api: 'openai-compatible',
     baseUrl: 'https://api.mistral.ai/v1',
+    endpoint: null,
     models: [
       {
         id: 'mistral-small-latest',
@@ -140,7 +190,9 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
     keyUrl: 'https://openrouter.ai/keys',
     billingUrl: 'openrouter.ai → Credits',
     keyPlaceholder: 'sk-or-...',
+    api: 'openai-compatible',
     baseUrl: 'https://openrouter.ai/api/v1',
+    endpoint: null,
     models: [
       {
         id: 'openrouter/auto',
@@ -160,6 +212,38 @@ export function providerOf(value: string | null | undefined): AiProvider {
 
 export function defaultModelOf(provider: AiProvider): string {
   return AI_PROVIDERS[provider].models[0].id;
+}
+
+/** Domínios dos recursos do Azure OpenAI / Azure AI Foundry. */
+const AZURE_HOST_SUFFIXES = [
+  '.openai.azure.com',
+  '.cognitiveservices.azure.com',
+  '.services.ai.azure.com',
+];
+
+/**
+ * Aceita o endpoint como o portal mostra (ou até uma URL completa de exemplo) e guarda só
+ * a origem: "https://meu-recurso.openai.azure.com/openai/deployments/x?..." →
+ * "https://meu-recurso.openai.azure.com".
+ *
+ * Só https e só domínios do Azure: o servidor faz a chamada, então um endereço qualquer
+ * permitiria usá-lo para acessar a rede interna (SSRF). null: endpoint inválido.
+ */
+export function normalizeAzureEndpoint(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  const allowed =
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    AZURE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  return allowed ? url.origin.toLowerCase() : null;
 }
 
 /** IDs de modelo: letras, números e . _ : / - (ex.: "openai/gpt-5-mini"). Cabe no VARCHAR(64). */
@@ -191,6 +275,9 @@ export function describeAiError(provider: AiProvider, error: unknown): string {
   if (status === 401) return `API key da ${name} inválida ou revogada.`;
   if (status === 403)
     return `A API key da ${name} não tem permissão para usar este modelo.`;
+  if (status === 404 && provider === 'azure') {
+    return 'Implantação não encontrada no Azure: confira o nome da implantação (campo Modelo) e o endpoint.';
+  }
   if (status === 404) return `Modelo não disponível na ${name}. Confira o ID do modelo.`;
   if (status === 400 && /model/i.test(message)) {
     return `A ${name} recusou o modelo: ${message.slice(0, 200)}`;

@@ -8,7 +8,9 @@ import {
   AI_PROVIDER_IDS,
   AI_PROVIDERS,
   defaultModelOf,
+  normalizeAzureEndpoint,
   providerOf,
+  type AiEndpointInfo,
   type AiModelOption,
   type AiProvider,
 } from './ai-providers';
@@ -29,6 +31,8 @@ export interface AiRuntimeConfig {
   instructions: string | null;
   tones: string[];
   apiKey: string | null;
+  /** Só no Azure: origem do recurso (https://<recurso>.openai.azure.com). */
+  endpoint: string | null;
 }
 
 /** De onde vem a chave em uso. O painel tem prioridade sobre o .env. */
@@ -38,6 +42,8 @@ export interface AiKeyStatus {
   source: AiKeySource;
   hint: string | null;
   problem: string | null;
+  /** Só no Azure. Não é segredo (é o endereço do recurso), então o painel mostra inteiro. */
+  endpoint: string | null;
 }
 
 /** Um provedor como o painel vê: dados públicos + situação da chave DESTA empresa. */
@@ -47,6 +53,8 @@ export interface AiProviderView {
   envVar: string;
   keyUrl: string;
   keyPlaceholder: string;
+  /** Não nulo: o painel pede o endpoint junto com a chave (Azure). */
+  endpoint: AiEndpointInfo | null;
   models: readonly AiModelOption[];
   key: AiKeyStatus;
 }
@@ -106,16 +114,22 @@ export class AiSettingsService {
   async view(organizationId: string): Promise<AiSettingsView> {
     const { row, keys, provider } = await this.load(organizationId);
     const providers = AI_PROVIDER_IDS.map((id): AiProviderView => {
-      const { name, envVar, keyUrl, keyPlaceholder, models } = AI_PROVIDERS[id];
-      const { source, hint, problem } = this.resolveKey(id, keys);
+      const { name, envVar, keyUrl, keyPlaceholder, endpoint, models } = AI_PROVIDERS[id];
+      const resolved = this.resolveKey(id, keys);
       return {
         id,
         name,
         envVar,
         keyUrl,
         keyPlaceholder,
+        endpoint,
         models,
-        key: { source, hint, problem },
+        key: {
+          source: resolved.source,
+          hint: resolved.hint,
+          problem: resolved.problem,
+          endpoint: resolved.endpoint,
+        },
       };
     });
     const active = providers.find((item) => item.id === provider)!;
@@ -157,6 +171,8 @@ export class AiSettingsService {
     const provider = dto.provider ?? stored.provider;
     // A chave enviada é do provedor indicado em keyProvider; sem ele, do provedor escolhido.
     const keyProvider = dto.keyProvider ?? provider;
+    const savedKey = stored.keys.find((key) => key.provider === keyProvider);
+    const endpoint = this.endpointFrom(dto, keyProvider);
 
     const data: Prisma.AiSettingsUncheckedUpdateInput = { updatedAt: new Date() };
     if (dto.enabled !== undefined) data.enabled = dto.enabled;
@@ -182,11 +198,18 @@ export class AiSettingsService {
     } else if (dto.apiKey) {
       const apiKey = dto.apiKey.trim();
       const sealed = this.secrets.seal(apiKey);
+      const keyEndpoint = endpoint ?? savedKey?.endpoint ?? null;
+      if (AI_PROVIDERS[keyProvider].endpoint && !keyEndpoint) {
+        throw new InvalidInputError(
+          `Informe o endpoint do recurso junto com a chave da ${AI_PROVIDERS[keyProvider].name}.`,
+        );
+      }
       const key = {
         encryptedApiKey: sealed.value,
         iv: sealed.iv,
         authTag: sealed.authTag,
         keyHint: keyHint(apiKey),
+        endpoint: keyEndpoint,
         updatedAt: new Date(),
       };
       await this.prisma.aiProviderKey.upsert({
@@ -198,6 +221,19 @@ export class AiSettingsService {
         data.lastError = null; // o erro antigo era da chave anterior
         data.lastErrorAt = null;
       }
+    } else if (endpoint) {
+      // Só o endpoint mudou (a chave salva continua a mesma).
+      if (!savedKey) {
+        throw new InvalidInputError('Salve a API key junto com o endpoint.');
+      }
+      await this.prisma.aiProviderKey.update({
+        where: { organizationId_provider: { organizationId, provider: keyProvider } },
+        data: { endpoint, updatedAt: new Date() },
+      });
+      if (keyProvider === provider) {
+        data.lastError = null;
+        data.lastErrorAt = null;
+      }
     }
 
     await this.upsert(organizationId, data);
@@ -207,6 +243,7 @@ export class AiSettingsService {
   /** Lido a cada anúncio: uma mudança no painel vale na hora, sem reiniciar o servidor. */
   async runtime(organizationId: string): Promise<AiRuntimeConfig> {
     const { row, keys, provider } = await this.load(organizationId);
+    const { apiKey, endpoint } = this.resolveKey(provider, keys);
     return {
       enabled: row?.enabled ?? true,
       provider,
@@ -214,7 +251,8 @@ export class AiSettingsService {
       length: lengthOf(row),
       instructions: row?.instructions ?? null,
       tones: row?.tones.length ? row.tones : DEFAULT_TONES,
-      apiKey: this.resolveKey(provider, keys).apiKey,
+      apiKey,
+      endpoint,
     };
   }
 
@@ -266,12 +304,27 @@ export class AiSettingsService {
     }
   }
 
+  /** Endpoint enviado no corpo, já validado. Só o Azure aceita; inválido → erro 400. */
+  private endpointFrom(dto: UpdateAiSettingsDto, keyProvider: AiProvider): string | null {
+    if (dto.endpoint === undefined) return null;
+    const { name, endpoint: info } = AI_PROVIDERS[keyProvider];
+    if (!info) throw new InvalidInputError(`A ${name} não usa endpoint.`);
+    const endpoint = normalizeAzureEndpoint(dto.endpoint);
+    if (!endpoint) {
+      throw new InvalidInputError(
+        `Endpoint inválido. Use o endereço https do recurso, ex.: ${info.placeholder}`,
+      );
+    }
+    return endpoint;
+  }
+
   /**
    * Painel primeiro; se não houver (ou não der para abrir), a variável do .env DAQUELE
-   * provedor (ex.: OPENAI_API_KEY para a OpenAI).
+   * provedor (ex.: OPENAI_API_KEY para a OpenAI). No Azure, o endpoint vem junto: do
+   * painel, a chave e o endpoint salvos; do .env, AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT.
    */
   private resolveKey(provider: AiProvider, keys: AiProviderKey[]): ResolvedKey {
-    const { name, envVar } = AI_PROVIDERS[provider];
+    const { name, envVar, endpoint: endpointInfo } = AI_PROVIDERS[provider];
     const saved = keys.find((key) => key.provider === provider);
     let problem: string | null = null;
 
@@ -282,7 +335,17 @@ export class AiSettingsService {
           iv: saved.iv,
           authTag: saved.authTag,
         });
-        return { apiKey, source: 'panel', hint: saved.keyHint, problem: null };
+        const endpoint = endpointInfo ? normalizeAzureEndpoint(saved.endpoint) : null;
+        if (!endpointInfo || endpoint) {
+          return {
+            apiKey,
+            source: 'panel',
+            hint: saved.keyHint,
+            problem: null,
+            endpoint,
+          };
+        }
+        problem = `Falta o endpoint da ${name}. Informe-o no painel.`;
       } catch {
         problem = `A API key da ${name} salva no painel não pode ser lida: CREDENTIALS_ENCRYPTION_KEY mudou ou está vazia. Salve a chave de novo.`;
         this.logger.warn(problem);
@@ -290,8 +353,26 @@ export class AiSettingsService {
     }
 
     const envKey = this.config.get<string>(envVar)?.trim();
-    if (envKey) return { apiKey: envKey, source: 'env', hint: keyHint(envKey), problem };
-    return { apiKey: null, source: 'none', hint: null, problem };
+    if (envKey && endpointInfo) {
+      const endpoint = normalizeAzureEndpoint(
+        this.config.get<string>(endpointInfo.envVar),
+      );
+      if (!endpoint) {
+        problem ??= `${envVar} está no .env, mas ${endpointInfo.envVar} está vazio ou inválido.`;
+        return { apiKey: null, source: 'none', hint: null, problem, endpoint: null };
+      }
+      return { apiKey: envKey, source: 'env', hint: keyHint(envKey), problem, endpoint };
+    }
+    if (envKey) {
+      return {
+        apiKey: envKey,
+        source: 'env',
+        hint: keyHint(envKey),
+        problem,
+        endpoint: null,
+      };
+    }
+    return { apiKey: null, source: 'none', hint: null, problem, endpoint: null };
   }
 }
 

@@ -65,8 +65,12 @@ type Generated =
 export class AiGreetingWriter implements GreetingWriter {
   private readonly logger = new Logger(AiGreetingWriter.name);
   /** Reaproveita o cliente enquanto o provedor e a chave não mudam. */
-  private cached: { provider: AiProvider; apiKey: string; client: ChatClient } | null =
-    null;
+  private cached: {
+    provider: AiProvider;
+    apiKey: string;
+    endpoint: string | null;
+    client: ChatClient;
+  } | null = null;
 
   constructor(private readonly settings: AiSettingsService) {}
 
@@ -176,7 +180,7 @@ export class AiGreetingWriter implements GreetingWriter {
     const tones = request.style ? tonesOf(request.style) : config.tones;
     const companyInstructions = request.style ? null : config.instructions;
     try {
-      const reply = await this.clientFor(config.provider, apiKey).complete({
+      const reply = await this.clientFor(config, apiKey).complete({
         model: config.model,
         // Mensagem longa tem mais chance de escorregar: um pouco mais de esforço compensa.
         effort: length === 'LONG' ? 'medium' : 'low',
@@ -207,11 +211,19 @@ export class AiGreetingWriter implements GreetingWriter {
     }
   }
 
-  private clientFor(provider: AiProvider, apiKey: string): ChatClient {
-    if (this.cached?.provider !== provider || this.cached.apiKey !== apiKey) {
-      this.cached = { provider, apiKey, client: createChatClient(provider, apiKey) };
+  private clientFor(config: AiRuntimeConfig, apiKey: string): ChatClient {
+    const { provider, endpoint } = config;
+    const cached = this.cached;
+    if (
+      cached?.provider === provider &&
+      cached.apiKey === apiKey &&
+      cached.endpoint === endpoint
+    ) {
+      return cached.client;
     }
-    return this.cached.client;
+    const client = createChatClient(provider, apiKey, endpoint);
+    this.cached = { provider, apiKey, endpoint, client };
+    return client;
   }
 }
 
