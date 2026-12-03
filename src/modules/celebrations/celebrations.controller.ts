@@ -22,7 +22,7 @@ import {
 import { MessagePreviewService } from './message-preview.service';
 import { NoticesService } from './notices.service';
 
-/** Cada exemplo da IA é uma chamada paga à Anthropic: no máximo 10 por minuto. */
+/** Cada exemplo da IA é uma chamada paga ao provedor de IA: no máximo 10 por minuto. */
 const PREVIEW_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 
 /**

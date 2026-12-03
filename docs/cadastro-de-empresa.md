@@ -166,6 +166,6 @@ empresa.
 | Ponto | Situação |
 |---|---|
 | **Parabéns no Teams da empresa nova** | Não testado: o bot é SingleTenant e não se sabe se ele consegue postar sozinho no Teams de outro tenant. Ver [Etapa 4](multiempresa.md#etapa-4--o-bot-em-outras-empresas-pesquisa-de-30112026). A empresa já usa o painel. |
-| **Custo da IA** | Se a empresa não cadastrar a própria chave em "Inteligência artificial", usa a `ANTHROPIC_API_KEY` do `.env` do servidor e o custo fica com quem opera o Celebre. |
+| **Custo da IA** | Se a empresa não cadastrar a própria chave em "Inteligência artificial", usa a variável do provedor escolhido no `.env` do servidor (ex.: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) e o custo fica com quem opera o Celebre. |
 | **Um e-mail, uma empresa** | O mesmo e-mail não pode ter acesso a duas empresas. |
 | **Cadastro feito por nós** | De propósito: só o admin da plataforma cria empresas. Sem isso, ninguém da empresa entra, nem com conta Microsoft. |

@@ -121,8 +121,9 @@ organização.
 - **`aadObjectId` é único por organização** (`@@unique([organizationId, aadObjectId])`),
   porque o `oid` só é único dentro do tenant.
 - **Configuração de IA por organização**: `ai_settings` passa a ter uma linha por empresa
-  (chave primária = `organization_id`). A `ANTHROPIC_API_KEY` do `.env` continua como
-  reserva para todas.
+  (chave primária = `organization_id`), e as API keys ficam em `ai_provider_key` (uma por
+  empresa e provedor). As variáveis do `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`...)
+  continuam como reserva para todas.
 - **Bot**: cada mensagem do Teams traz `conversation.tenantId`; o bot acha a organização
   por ele e recusa tenants não cadastrados.
 - **Agendador**: roda por organização (datas da empresa X só vão para canais da empresa X).

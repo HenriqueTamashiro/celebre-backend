@@ -1,0 +1,154 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { AI_PROVIDERS, type AiProvider } from './ai-providers';
+
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Um pedido de texto, igual para todos os provedores. */
+export interface ChatRequest {
+  model: string;
+  system: string;
+  prompt: string;
+  /** Mensagem longa tem mais chance de escorregar: um pouco mais de esforço compensa. */
+  effort: 'low' | 'medium';
+}
+
+/** finished = false: o provedor cortou a resposta (limite de tokens, filtro etc.). */
+export interface ChatReply {
+  text: string;
+  finished: boolean;
+  stopReason: string;
+}
+
+/** O que o GreetingWriter precisa de qualquer provedor: mandar um pedido e receber o texto. */
+export interface ChatClient {
+  complete(request: ChatRequest): Promise<ChatReply>;
+}
+
+/** Erro HTTP com `status`, no mesmo formato do SDK da Anthropic (describeAiError lê os dois). */
+export class AiHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function createChatClient(provider: AiProvider, apiKey: string): ChatClient {
+  const { baseUrl } = AI_PROVIDERS[provider];
+  return baseUrl === null
+    ? new AnthropicChatClient(apiKey)
+    : new OpenAiCompatibleChatClient(provider, baseUrl, apiKey);
+}
+
+/** Anthropic: SDK oficial (Messages API). */
+class AnthropicChatClient implements ChatClient {
+  private readonly client: Anthropic;
+
+  constructor(apiKey: string) {
+    this.client = new Anthropic({ apiKey, timeout: REQUEST_TIMEOUT_MS, maxRetries: 1 });
+  }
+
+  async complete(request: ChatRequest): Promise<ChatReply> {
+    const response = await this.client.messages.create({
+      model: request.model,
+      max_tokens: 2000,
+      output_config: { effort: request.effort },
+      system: request.system,
+      messages: [{ role: 'user', content: request.prompt }],
+    });
+    return {
+      text: response.content
+        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+        .join(''),
+      finished: response.stop_reason === 'end_turn',
+      stopReason: String(response.stop_reason),
+    };
+  }
+}
+
+/** Resposta do POST /chat/completions (só os campos que usamos). */
+interface ChatCompletion {
+  choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
+}
+
+/**
+ * OpenAI, Gemini, DeepSeek, Mistral e OpenRouter: todos aceitam o formato Chat Completions.
+ * Usa o fetch do Node (sem SDK extra): muda só o baseUrl e a chave no cabeçalho.
+ */
+class OpenAiCompatibleChatClient implements ChatClient {
+  constructor(
+    private readonly provider: AiProvider,
+    private readonly baseUrl: string,
+    private readonly apiKey: string,
+  ) {}
+
+  async complete(request: ChatRequest): Promise<ChatReply> {
+    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify(this.bodyFor(request)),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      throw new AiHttpError(response.status, await errorMessageOf(response));
+    }
+
+    const data = (await response.json()) as ChatCompletion;
+    const choice = data.choices?.[0];
+    const stopReason = choice?.finish_reason ?? 'unknown';
+    return {
+      text: choice?.message?.content ?? '',
+      finished: stopReason === 'stop',
+      stopReason,
+    };
+  }
+
+  /**
+   * Modelos que "pensam" antes de responder (GPT-5, o3, Gemini 2.5+) gastam tokens no
+   * raciocínio: o limite é folgado para a frase não ser cortada.
+   */
+  private bodyFor(request: ChatRequest): Record<string, unknown> {
+    const body: Record<string, unknown> = {
+      model: request.model,
+      messages: [
+        { role: 'system', content: request.system },
+        { role: 'user', content: request.prompt },
+      ],
+    };
+    if (this.provider === 'openai') {
+      // A OpenAI recusa max_tokens nos modelos de raciocínio; max_completion_tokens vale para todos.
+      body.max_completion_tokens = 4000;
+      if (/^(gpt-5|o\d)/.test(request.model)) body.reasoning_effort = request.effort;
+    } else {
+      body.max_tokens = 4000;
+    }
+    return body;
+  }
+}
+
+/** Os provedores devolvem o erro em formatos parecidos: { error: { message } }, { message }... */
+async function errorMessageOf(response: Response): Promise<string> {
+  const raw = await response.text().catch(() => '');
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const body: unknown = Array.isArray(parsed) ? parsed[0] : parsed;
+    const message = findMessage(body);
+    if (message) return `${response.status} ${message}`;
+  } catch {
+    // Não era JSON: usa o texto cru.
+  }
+  return `${response.status} ${raw.slice(0, 300) || response.statusText}`;
+}
+
+function findMessage(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const record = body as Record<string, unknown>;
+  if (typeof record.message === 'string') return record.message;
+  if (typeof record.error === 'string') return record.error;
+  return findMessage(record.error);
+}

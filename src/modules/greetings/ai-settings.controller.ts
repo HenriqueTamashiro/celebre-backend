@@ -3,7 +3,7 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { AdminOnly } from '../auth/decorators/admin-only.decorator';
 import { CurrentOrganizationId } from '../auth/decorators/current-organization-id.decorator';
 import { AiSettingsService } from './ai-settings.service';
-import { ClaudeGreetingWriter } from './claude-greeting-writer.service';
+import { AiGreetingWriter } from './ai-greeting-writer.service';
 import { UpdateAiSettingsDto } from './dto/update-ai-settings.dto';
 
 /**
@@ -18,7 +18,7 @@ import { UpdateAiSettingsDto } from './dto/update-ai-settings.dto';
 export class AiSettingsController {
   constructor(
     private readonly settings: AiSettingsService,
-    private readonly writer: ClaudeGreetingWriter,
+    private readonly writer: AiGreetingWriter,
   ) {}
 
   @Get()
@@ -34,7 +34,7 @@ export class AiSettingsController {
     return this.settings.update(organizationId, dto);
   }
 
-  /** Cada teste é uma chamada paga à Anthropic: no máximo 5 por minuto. */
+  /** Cada teste é uma chamada paga ao provedor de IA: no máximo 5 por minuto. */
   @Post('test')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)

@@ -16,7 +16,7 @@ import {
   channelDisplayName,
 } from '../channels/announcement-channels.service';
 import { AiSettingsService } from '../greetings/ai-settings.service';
-import { greetingPromptPreview } from '../greetings/claude-greeting-writer.service';
+import { greetingPromptPreview } from '../greetings/ai-greeting-writer.service';
 import { CelebrationAgenda, postedKeyOf } from './celebration-agenda.service';
 import { greetingRequestOf, previewText } from './domain/message';
 import type { Occurrence } from './domain/occurrence';

@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { firstNameOf } from '../employees/domain/employee-fields';
 import {
-  ClaudeGreetingWriter,
+  AiGreetingWriter,
   greetingPromptPreview,
   type GreetingPromptPreview,
   type GreetingTestResult,
-} from '../greetings/claude-greeting-writer.service';
+} from '../greetings/ai-greeting-writer.service';
 import { FIRST_NAME_PLACEHOLDER, PERSON_PLACEHOLDER } from '../greetings/greeting-writer';
 import { noticeMessage, templateMessage } from './celebration-agenda.service';
 import { greetingRequestOf, type MessageSource } from './domain/message';
@@ -26,7 +26,7 @@ const MAX_VALUE_LENGTH = 300;
  */
 @Injectable()
 export class MessagePreviewService {
-  constructor(private readonly writer: ClaudeGreetingWriter) {}
+  constructor(private readonly writer: AiGreetingWriter) {}
 
   celebration(organizationId: string, dto: AiPreviewDto): Promise<GreetingTestResult> {
     return this.run(organizationId, celebrationSource(dto));

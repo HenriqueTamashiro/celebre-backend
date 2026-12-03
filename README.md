@@ -212,14 +212,15 @@ Os admins configuram a IA sem mexer no servidor. A configuração fica numa linh
 | Rota (só admin) | O que faz |
 |---|---|
 | `GET /ai-settings` | Configuração atual. A API key aparece só como dica (`sk-a••••1234`). |
-| `PATCH /ai-settings` | Muda só os campos enviados: `enabled`, `model`, `instructions`, `tones`, `apiKey`, `removeApiKey`. |
+| `PATCH /ai-settings` | Muda só os campos enviados: `enabled`, `provider`, `model`, `instructions`, `tones`, `apiKey`, `removeApiKey`, `keyProvider`. |
 | `POST /ai-settings/test` | Gera uma frase de exemplo, sem publicar nada. No máximo 5 por minuto, porque cada teste é pago. |
 
 - **Ligar e desligar:** desligada, todas as mensagens usam o texto-base.
-- **Modelo:** Haiku 5.5 (padrão) ou Sonnet 5.5.
+- **Provedor:** Anthropic (padrão), OpenAI, Google Gemini, DeepSeek, Mistral ou OpenRouter (catálogo em `ai-providers.ts`). A Anthropic usa o SDK oficial; os outros, a API compatível com a OpenAI (`/chat/completions`) via `fetch`. Trocar de provedor sem informar `model` usa o modelo padrão dele.
+- **Modelo:** o painel sugere alguns por provedor (Anthropic: Haiku 5.5, padrão, ou Sonnet 5.5), mas aceita qualquer ID digitado; o botão "Testar" confirma se ele existe.
 - **Estilo (tamanho, orientações e tons):** fica em cada celebração e anúncio (`ai_length`, `ai_tones`, `ai_instructions`), não mais na aba de IA. As orientações entram no prompt como preferência; mesmo assim, `isUsableGreeting` descarta o que fugir das regras. A cada mensagem é sorteado um dos tons. `POST /celebrations/ai-preview` e `/notices/ai-preview` geram um exemplo com o estilo do formulário (10 por minuto).
-- **API key:** a do painel tem prioridade sobre a `ANTHROPIC_API_KEY` do `.env`. Ela é cifrada com AES-256-GCM usando `CREDENTIALS_ENCRYPTION_KEY`, que só existe no ambiente (quem copiar só o banco não lê a chave) e nunca volta para o painel. Se `CREDENTIALS_ENCRYPTION_KEY` mudar, a chave salva deixa de abrir: o painel avisa e passa a usar a do `.env` até a chave ser salva de novo.
-- **Situação:** cada chamada grava o último sucesso e o último erro, já traduzido. Por exemplo, "A conta da Anthropic está sem créditos".
+- **API keys:** uma por provedor, na tabela `ai_provider_key` (trocar de provedor não apaga as outras). `keyProvider` indica de qual provedor é a `apiKey`/`removeApiKey` enviada; sem ele, vale o provedor escolhido. A do painel tem prioridade sobre a variável do `.env` daquele provedor (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY`). Ela é cifrada com AES-256-GCM usando `CREDENTIALS_ENCRYPTION_KEY`, que só existe no ambiente (quem copiar só o banco não lê a chave) e nunca volta para o painel. Se `CREDENTIALS_ENCRYPTION_KEY` mudar, a chave salva deixa de abrir: o painel avisa e passa a usar a do `.env` até a chave ser salva de novo.
+- **Situação:** cada chamada grava o último sucesso e o último erro, já traduzido. Por exemplo, "A conta da OpenAI (GPT) está sem créditos".
 
 ---
 

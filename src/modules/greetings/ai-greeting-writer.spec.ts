@@ -1,6 +1,6 @@
 import { ORG_SOLO } from '../../test-support/fixtures';
 import type { AiRuntimeConfig, AiSettingsService } from './ai-settings.service';
-import { ClaudeGreetingWriter } from './claude-greeting-writer.service';
+import { AiGreetingWriter } from './ai-greeting-writer.service';
 
 const create = jest.fn();
 
@@ -9,7 +9,7 @@ jest.mock('@anthropic-ai/sdk', () => ({
   default: jest.fn(() => ({ messages: { create } })),
 }));
 
-describe('ClaudeGreetingWriter', () => {
+describe('AiGreetingWriter', () => {
   const request = { occasion: 'aniversário de uma pessoa do time', mentionsPerson: true };
   const reply = (text: string, stop_reason = 'end_turn') => ({
     stop_reason,
@@ -23,6 +23,7 @@ describe('ClaudeGreetingWriter', () => {
   function writerWith(overrides: Partial<AiRuntimeConfig> = {}) {
     const config: AiRuntimeConfig = {
       enabled: true,
+      provider: 'anthropic',
       model: 'claude-haiku-5-5',
       length: 'SHORT',
       instructions: null,
@@ -31,7 +32,7 @@ describe('ClaudeGreetingWriter', () => {
       ...overrides,
     };
     runtime = jest.fn().mockResolvedValue(config);
-    return new ClaudeGreetingWriter({
+    return new AiGreetingWriter({
       runtime,
       recordSuccess,
       recordFailure,
@@ -152,5 +153,124 @@ describe('ClaudeGreetingWriter', () => {
     await expect(writerWith({ apiKey: null }).test(ORG_SOLO)).resolves.toMatchObject({
       ok: false,
     });
+  });
+
+  describe('provedor compatível com a OpenAI', () => {
+    let fetchMock: jest.SpyInstance;
+    const completion = (content: string, finish_reason = 'stop') =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content }, finish_reason }] }),
+        {
+          status: 200,
+        },
+      );
+
+    beforeEach(() => {
+      fetchMock = jest.spyOn(global, 'fetch');
+    });
+    afterEach(() => fetchMock.mockRestore());
+
+    it('chama o endereço do provedor com a chave dele e não usa o SDK da Anthropic', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(completion('Parabéns, {pessoa}! 🎉')),
+      );
+
+      await expect(
+        writerWith({
+          provider: 'gemini',
+          model: 'gemini-flash-latest',
+          apiKey: 'AIza-x',
+        }).write(ORG_SOLO, request),
+      ).resolves.toBe('Parabéns, {pessoa}! 🎉');
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      );
+      expect(init.headers).toMatchObject({ authorization: 'Bearer AIza-x' });
+      expect(JSON.parse(init.body as string)).toMatchObject({
+        model: 'gemini-flash-latest',
+        messages: [{ role: 'system' }, { role: 'user' }],
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('na OpenAI usa max_completion_tokens (aceito pelos modelos de raciocínio)', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(completion('Parabéns, {pessoa}!')),
+      );
+
+      await writerWith({ provider: 'openai', model: 'gpt-5-mini' }).write(
+        ORG_SOLO,
+        request,
+      );
+
+      const body = JSON.parse(
+        (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string,
+      ) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        max_completion_tokens: 4000,
+        reasoning_effort: 'low',
+      });
+      expect(body).not.toHaveProperty('max_tokens');
+    });
+
+    it('resposta cortada (finish_reason=length) não é usada', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(completion('Parabéns, {pessoa}', 'length')),
+      );
+
+      await expect(
+        writerWith({ provider: 'deepseek', model: 'deepseek-chat' }).write(
+          ORG_SOLO,
+          request,
+        ),
+      ).resolves.toBeNull();
+      expect(recordFailure).toHaveBeenCalledWith(
+        ORG_SOLO,
+        expect.stringContaining('stop_reason=length'),
+      );
+    });
+
+    it.each([
+      [
+        401,
+        { error: { message: 'Incorrect API key provided' } },
+        'API key da OpenAI (GPT) inválida',
+      ],
+      [
+        429,
+        {
+          error: {
+            message: 'You exceeded your current quota',
+            code: 'insufficient_quota',
+          },
+        },
+        'A conta da OpenAI (GPT) está sem créditos',
+      ],
+      [
+        404,
+        { error: { message: 'The model does not exist' } },
+        'Modelo não disponível na OpenAI',
+      ],
+    ])(
+      'erro HTTP %i vira uma frase com o nome do provedor',
+      async (status, body, expected) => {
+        fetchMock.mockImplementation(() =>
+          Promise.resolve(new Response(JSON.stringify(body), { status })),
+        );
+
+        await writerWith({ provider: 'openai', model: 'gpt-5-mini' }).write(
+          ORG_SOLO,
+          request,
+        );
+
+        expect(recordFailure).toHaveBeenCalledWith(
+          ORG_SOLO,
+          expect.stringContaining(expected),
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(1); // erro de API não é repetido
+      },
+    );
   });
 });

@@ -1,0 +1,205 @@
+/**
+ * Provedores de IA que a empresa pode usar para escrever as mensagens. Cada um tem a
+ * própria API key (tabela ai_provider_key) e a própria variável no .env.
+ *
+ * Só a Anthropic usa SDK próprio. Os outros falam o formato "Chat Completions" da OpenAI,
+ * que virou padrão: muda só o endereço (baseUrl). Para incluir mais um provedor compatível,
+ * basta acrescentar uma entrada aqui.
+ */
+export const AI_PROVIDER_IDS = [
+  'anthropic',
+  'openai',
+  'gemini',
+  'deepseek',
+  'mistral',
+  'openrouter',
+] as const;
+
+/** 'anthropic' | 'openai' | ... (o tipo sai da lista acima, então os dois nunca divergem). */
+export type AiProvider = (typeof AI_PROVIDER_IDS)[number];
+
+export const DEFAULT_AI_PROVIDER: AiProvider = 'anthropic';
+
+export interface AiModelOption {
+  id: string;
+  name: string;
+  hint: string;
+}
+
+export interface AiProviderInfo {
+  id: AiProvider;
+  name: string;
+  /** Variável do .env usada quando a empresa não salvou a chave no painel. */
+  envVar: string;
+  /** Onde o admin cria a chave. */
+  keyUrl: string;
+  /** Onde o admin recarrega créditos (usado na mensagem de "sem créditos"). */
+  billingUrl: string;
+  /** Começo típico da chave, para o campo do painel. */
+  keyPlaceholder: string;
+  /** Endereço da API compatível com a OpenAI. null: usa o SDK da Anthropic. */
+  baseUrl: string | null;
+  /**
+   * Sugestões do painel. O primeiro é o padrão ao trocar de provedor. O admin também
+   * pode digitar outro ID: os provedores lançam modelos o tempo todo.
+   */
+  models: readonly AiModelOption[];
+}
+
+export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
+  anthropic: {
+    id: 'anthropic',
+    name: 'Anthropic (Claude)',
+    envVar: 'ANTHROPIC_API_KEY',
+    keyUrl: 'https://platform.claude.com',
+    billingUrl: 'platform.claude.com → Plans & Billing',
+    keyPlaceholder: 'sk-ant-...',
+    baseUrl: null,
+    models: [
+      {
+        id: 'claude-haiku-5-5',
+        name: 'Claude Haiku 5.5',
+        hint: 'Recomendado: rápido e o mais barato.',
+      },
+      {
+        id: 'claude-sonnet-5-5',
+        name: 'Claude Sonnet 5.5',
+        hint: 'Textos um pouco mais elaborados; custa mais por frase.',
+      },
+    ],
+  },
+  openai: {
+    id: 'openai',
+    name: 'OpenAI (GPT)',
+    envVar: 'OPENAI_API_KEY',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    billingUrl: 'platform.openai.com → Billing',
+    keyPlaceholder: 'sk-...',
+    baseUrl: 'https://api.openai.com/v1',
+    models: [
+      { id: 'gpt-5-mini', name: 'GPT-5 mini', hint: 'Rápido e barato.' },
+      { id: 'gpt-5', name: 'GPT-5', hint: 'Mais elaborado; custa mais por frase.' },
+    ],
+  },
+  gemini: {
+    id: 'gemini',
+    name: 'Google (Gemini)',
+    envVar: 'GEMINI_API_KEY',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    billingUrl: 'aistudio.google.com → Billing',
+    keyPlaceholder: 'AIza...',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    models: [
+      {
+        id: 'gemini-flash-lite-latest',
+        name: 'Gemini Flash-Lite (mais recente)',
+        hint: 'O mais barato do Google.',
+      },
+      {
+        id: 'gemini-flash-latest',
+        name: 'Gemini Flash (mais recente)',
+        hint: 'Equilíbrio entre qualidade e custo.',
+      },
+    ],
+  },
+  deepseek: {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    envVar: 'DEEPSEEK_API_KEY',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    billingUrl: 'platform.deepseek.com → Top up',
+    keyPlaceholder: 'sk-...',
+    baseUrl: 'https://api.deepseek.com/v1',
+    models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat', hint: 'Muito barato.' }],
+  },
+  mistral: {
+    id: 'mistral',
+    name: 'Mistral AI',
+    envVar: 'MISTRAL_API_KEY',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    billingUrl: 'console.mistral.ai → Billing',
+    keyPlaceholder: 'chave da Mistral',
+    baseUrl: 'https://api.mistral.ai/v1',
+    models: [
+      {
+        id: 'mistral-small-latest',
+        name: 'Mistral Small (mais recente)',
+        hint: 'Rápido e barato.',
+      },
+      {
+        id: 'mistral-medium-latest',
+        name: 'Mistral Medium (mais recente)',
+        hint: 'Textos mais elaborados.',
+      },
+    ],
+  },
+  openrouter: {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    envVar: 'OPENROUTER_API_KEY',
+    keyUrl: 'https://openrouter.ai/keys',
+    billingUrl: 'openrouter.ai → Credits',
+    keyPlaceholder: 'sk-or-...',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    models: [
+      {
+        id: 'openrouter/auto',
+        name: 'Automático',
+        hint: 'O OpenRouter escolhe o modelo. Para fixar um, digite o ID (ex.: openai/gpt-5-mini).',
+      },
+    ],
+  },
+};
+
+/** Valor desconhecido no banco (ex.: editado à mão) volta para o padrão. */
+export function providerOf(value: string | null | undefined): AiProvider {
+  return value && (AI_PROVIDER_IDS as readonly string[]).includes(value)
+    ? (value as AiProvider)
+    : DEFAULT_AI_PROVIDER;
+}
+
+export function defaultModelOf(provider: AiProvider): string {
+  return AI_PROVIDERS[provider].models[0].id;
+}
+
+/** IDs de modelo: letras, números e . _ : / - (ex.: "openai/gpt-5-mini"). Cabe no VARCHAR(64). */
+export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
+
+/**
+ * Traduz o erro do provedor para uma frase que o admin entende e sabe resolver.
+ * Usa o `status` HTTP (e não `instanceof`) para funcionar igual com o SDK da Anthropic,
+ * com o fetch dos provedores compatíveis e com os simulados nos testes.
+ */
+export function describeAiError(provider: AiProvider, error: unknown): string {
+  const { name, billingUrl } = AI_PROVIDERS[provider];
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? Number(error.status)
+      : undefined;
+  const message = error instanceof Error ? error.message : String(error);
+
+  // Cada provedor diz "sem saldo" de um jeito: Anthropic "credit balance", OpenAI
+  // "insufficient_quota", DeepSeek "Insufficient Balance", OpenRouter status 402.
+  if (
+    status === 402 ||
+    /credit balance|insufficient.?(quota|balance|credits)|exceeded your current quota/i.test(
+      message,
+    )
+  ) {
+    return `A conta da ${name} está sem créditos. Recarregue em ${billingUrl}.`;
+  }
+  if (status === 401) return `API key da ${name} inválida ou revogada.`;
+  if (status === 403)
+    return `A API key da ${name} não tem permissão para usar este modelo.`;
+  if (status === 404) return `Modelo não disponível na ${name}. Confira o ID do modelo.`;
+  if (status === 400 && /model/i.test(message)) {
+    return `A ${name} recusou o modelo: ${message.slice(0, 200)}`;
+  }
+  if (status === 429)
+    return `Limite de uso da ${name} atingido. Tente de novo mais tarde.`;
+  if (status !== undefined && status >= 500) return `A ${name} está instável no momento.`;
+  if (/timeout|timed out|connection|aborted|fetch failed/i.test(message)) {
+    return `Sem resposta da ${name} (rede ou tempo esgotado).`;
+  }
+  return `Erro inesperado da IA (${name}): ${message.slice(0, 200)}`;
+}

@@ -10,25 +10,33 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
-import {
-  AI_MODEL_IDS,
-  MAX_INSTRUCTIONS_LENGTH,
-  MAX_TONE_LENGTH,
-  MAX_TONES,
-} from '../ai-models';
+import { MAX_INSTRUCTIONS_LENGTH, MAX_TONE_LENGTH, MAX_TONES } from '../ai-models';
+import { AI_PROVIDER_IDS, MODEL_ID_PATTERN, type AiProvider } from '../ai-providers';
 import { GREETING_LENGTHS, type GreetingLength } from '../greeting-writer';
 
 /**
  * Corpo de PATCH /ai-settings. Todos os campos são opcionais: só muda o que vier.
  * Ex.: { "enabled": false } desliga a IA sem mexer no resto.
+ * Ex.: { "provider": "openai", "apiKey": "sk-..." } passa a usar a OpenAI com essa chave
+ *      (o modelo vira o padrão da OpenAI, porque nenhum veio no corpo).
  */
 export class UpdateAiSettingsDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
 
+  /** Provedor em uso. Trocar não apaga as chaves dos outros provedores. */
   @IsOptional()
-  @IsIn(AI_MODEL_IDS, { message: 'Modelo não suportado.' })
+  @IsIn(AI_PROVIDER_IDS, { message: 'Provedor de IA não suportado.' })
+  provider?: AiProvider;
+
+  /**
+   * ID do modelo no provedor. Aceita os sugeridos pelo painel ou outro digitado pelo admin
+   * (os provedores lançam modelos o tempo todo); o botão "Testar" confirma se ele existe.
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(MODEL_ID_PATTERN, { message: 'ID de modelo inválido.' })
   model?: string;
 
   @IsOptional()
@@ -50,13 +58,21 @@ export class UpdateAiSettingsDto {
   @MaxLength(MAX_TONE_LENGTH, { each: true })
   tones?: string[];
 
+  /**
+   * De qual provedor são apiKey/removeApiKey. Sem ele, do `provider` do corpo ou, se não
+   * vier, do provedor em uso. Permite cadastrar a chave de outro provedor antes de trocar.
+   */
+  @IsOptional()
+  @IsIn(AI_PROVIDER_IDS, { message: 'Provedor de IA não suportado.' })
+  keyProvider?: AiProvider;
+
   /** Nova chave. Nunca é devolvida pela API depois de salva. */
   @IsOptional()
   @IsString()
   @Matches(/^\S{20,300}$/, { message: 'API key inválida.' })
   apiKey?: string;
 
-  /** true: apaga a chave do painel (volta a valer a do .env, se houver). */
+  /** true: apaga a chave do painel daquele provedor (volta a valer a do .env, se houver). */
   @IsOptional()
   @IsBoolean()
   removeApiKey?: boolean;

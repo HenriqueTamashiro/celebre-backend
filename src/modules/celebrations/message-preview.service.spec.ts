@@ -1,9 +1,9 @@
-import type { ClaudeGreetingWriter } from '../greetings/claude-greeting-writer.service';
+import type { AiGreetingWriter } from '../greetings/ai-greeting-writer.service';
 import type { AiPreviewDto } from './dto/celebration-template.dto';
 import { MessagePreviewService } from './message-preview.service';
 
 describe('MessagePreviewService — prévia do prompt', () => {
-  const service = new MessagePreviewService({} as ClaudeGreetingWriter);
+  const service = new MessagePreviewService({} as AiGreetingWriter);
 
   const birthday: AiPreviewDto = {
     name: 'Aniversário',

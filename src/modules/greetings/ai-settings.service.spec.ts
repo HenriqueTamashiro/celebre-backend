@@ -13,7 +13,15 @@ describe('AiSettingsService', () => {
 
   /** Banco falso: uma linha por organização (a chave primária da tabela). */
   let rows: Map<string, Record<string, unknown>>;
+  /** ai_provider_key: chave primária = organização + provedor ("org|openai"). */
+  let keys: Map<string, Record<string, unknown>>;
   let upsert: jest.Mock;
+
+  type KeyWhere = {
+    organizationId_provider: { organizationId: string; provider: string };
+  };
+  const keyId = (organizationId: string, provider: string) =>
+    `${organizationId}|${provider}`;
 
   function serviceWith(env: Record<string, string | undefined> = {}) {
     const config = configWith({ CREDENTIALS_ENCRYPTION_KEY: ENCRYPTION_KEY, ...env });
@@ -25,6 +33,28 @@ describe('AiSettingsService', () => {
           ),
           upsert,
         },
+        aiProviderKey: {
+          findMany: jest.fn(({ where }: { where: { organizationId: string } }) =>
+            Promise.resolve(
+              [...keys.values()].filter(
+                (key) => key.organizationId === where.organizationId,
+              ),
+            ),
+          ),
+          upsert: jest.fn(
+            ({ where, create }: { where: KeyWhere; create: Record<string, unknown> }) => {
+              const { organizationId, provider } = where.organizationId_provider;
+              keys.set(keyId(organizationId, provider), create);
+              return Promise.resolve(create);
+            },
+          ),
+          deleteMany: jest.fn(
+            ({ where }: { where: { organizationId: string; provider: string } }) => {
+              keys.delete(keyId(where.organizationId, where.provider));
+              return Promise.resolve({ count: 1 });
+            },
+          ),
+        },
       } as unknown as PrismaService,
       new SecretBox(config),
       config,
@@ -34,6 +64,7 @@ describe('AiSettingsService', () => {
   /** Simula o banco: o upsert grava o `update` na linha da organização do `where`. */
   beforeEach(() => {
     rows = new Map();
+    keys = new Map();
     upsert = jest.fn(
       ({
         where,
@@ -67,7 +98,9 @@ describe('AiSettingsService', () => {
 
     const view = await service.update(ORG_SOLO, { apiKey: 'sk-ant-painel-00005678' });
 
-    expect(JSON.stringify(rows.get(ORG_SOLO))).not.toContain('sk-ant-painel-00005678');
+    expect(JSON.stringify([...rows.values(), ...keys.values()])).not.toContain(
+      'sk-ant-painel-00005678',
+    );
     expect(JSON.stringify(view)).not.toContain('sk-ant-painel-00005678');
     expect(view.key).toMatchObject({ source: 'panel', hint: 'sk-a••••5678' });
     await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
@@ -91,6 +124,7 @@ describe('AiSettingsService', () => {
       service.update(ORG_SOLO, { apiKey: 'sk-ant-painel-00005678' }),
     ).rejects.toBeInstanceOf(InvalidInputError);
     expect(upsert).not.toHaveBeenCalled();
+    expect(keys.size).toBe(0);
   });
 
   it('se a chave de cifra mudar, avisa e usa a do .env', async () => {
@@ -136,6 +170,118 @@ describe('AiSettingsService', () => {
     expect(acme).toMatchObject({ enabled: true, key: { source: 'none', hint: null } });
     await expect(serviceWith().runtime(ORG_ACME)).resolves.toMatchObject({
       apiKey: null,
+    });
+  });
+
+  describe('vários provedores', () => {
+    it('sem nada salvo, lista todos os provedores e usa a Anthropic', async () => {
+      const view = await serviceWith({ OPENAI_API_KEY: 'sk-openai-env-00009999' }).view(
+        ORG_SOLO,
+      );
+
+      expect(view.provider).toBe('anthropic');
+      expect(view.providers.map((provider) => provider.id)).toEqual([
+        'anthropic',
+        'openai',
+        'gemini',
+        'deepseek',
+        'mistral',
+        'openrouter',
+      ]);
+      // Cada provedor procura a própria variável do .env.
+      expect(view.providers.find((p) => p.id === 'openai')?.key).toMatchObject({
+        source: 'env',
+        hint: 'sk-o••••9999',
+      });
+      expect(view.key.source).toBe('none'); // a Anthropic (em uso) não tem chave
+    });
+
+    it('trocar de provedor usa o modelo padrão dele e a chave dele', async () => {
+      const service = serviceWith();
+
+      const view = await service.update(ORG_SOLO, {
+        provider: 'openai',
+        apiKey: 'sk-openai-painel-00004321',
+      });
+
+      expect(view).toMatchObject({
+        provider: 'openai',
+        model: 'gpt-5-mini',
+        key: { source: 'panel', hint: 'sk-o••••4321' },
+      });
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        provider: 'openai',
+        model: 'gpt-5-mini',
+        apiKey: 'sk-openai-painel-00004321',
+      });
+    });
+
+    it('guarda uma chave por provedor: trocar de provedor não apaga a outra', async () => {
+      const service = serviceWith();
+      await service.update(ORG_SOLO, { apiKey: 'sk-ant-painel-00005678' });
+      await service.update(ORG_SOLO, {
+        keyProvider: 'gemini',
+        apiKey: 'AIza-painel-gemini-0000abcd',
+      });
+
+      // Cadastrar a chave da Gemini não troca o provedor em uso.
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        provider: 'anthropic',
+        apiKey: 'sk-ant-painel-00005678',
+      });
+
+      await service.update(ORG_SOLO, { provider: 'gemini' });
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        provider: 'gemini',
+        model: 'gemini-flash-lite-latest',
+        apiKey: 'AIza-painel-gemini-0000abcd',
+      });
+
+      const view = await service.update(ORG_SOLO, { provider: 'anthropic' });
+      expect(view.key).toMatchObject({ source: 'panel', hint: 'sk-a••••5678' });
+    });
+
+    it('aceita um modelo digitado pelo admin', async () => {
+      const view = await serviceWith().update(ORG_SOLO, {
+        provider: 'openrouter',
+        model: 'openai/gpt-5-mini',
+      });
+
+      expect(view).toMatchObject({ provider: 'openrouter', model: 'openai/gpt-5-mini' });
+    });
+
+    it('remover a chave de um provedor não mexe na dos outros', async () => {
+      const service = serviceWith();
+      await service.update(ORG_SOLO, { apiKey: 'sk-ant-painel-00005678' });
+      await service.update(ORG_SOLO, {
+        keyProvider: 'mistral',
+        apiKey: 'mistral-painel-chave-00001111',
+      });
+
+      const view = await service.update(ORG_SOLO, {
+        keyProvider: 'mistral',
+        removeApiKey: true,
+      });
+
+      expect(view.providers.find((p) => p.id === 'mistral')?.key.source).toBe('none');
+      expect(view.key).toMatchObject({ source: 'panel', hint: 'sk-a••••5678' });
+    });
+
+    it('trocar de provedor limpa o último erro (era do provedor anterior)', async () => {
+      const service = serviceWith();
+      await service.recordFailure(ORG_SOLO, 'API key inválida ou revogada.');
+
+      const view = await service.update(ORG_SOLO, { provider: 'deepseek' });
+
+      expect(view.lastError).toBeNull();
+    });
+
+    it('provedor desconhecido no banco volta para a Anthropic', async () => {
+      rows.set(ORG_SOLO, { tones: [], provider: 'inexistente', model: 'x' });
+
+      await expect(serviceWith().runtime(ORG_SOLO)).resolves.toMatchObject({
+        provider: 'anthropic',
+      });
     });
   });
 });

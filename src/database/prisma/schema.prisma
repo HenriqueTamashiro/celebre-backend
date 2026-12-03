@@ -60,6 +60,7 @@ model Organization {
   posts                   Post[]
   channels                AnnouncementChannel[]
   aiSettings              AiSettings?
+  aiProviderKeys          AiProviderKey[]
   directorySyncExclusions DirectorySyncExclusion[]
   employeeBackups         EmployeeBackup[]
 
@@ -258,11 +259,13 @@ model Post {
 }
 
 /// Configuração da IA que escreve os parabéns, editada no painel. Uma linha por organização.
-/// A API key fica cifrada (AES-256-GCM); keyHint é o que o painel mostra ("sk-a••••1234").
+/// As API keys ficam em ai_provider_key (uma por provedor); aqui só a escolha do provedor.
 model AiSettings {
   organizationId  String       @id @map("organization_id") @db.Uuid
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   enabled         Boolean      @default(true)
+  /// Provedor em uso: anthropic, openai, gemini, deepseek, mistral ou openrouter (ver AI_PROVIDERS).
+  provider        String       @default("anthropic") @db.VarChar(20)
   model           String       @default("claude-haiku-5-5") @db.VarChar(64)
   /// SHORT, MEDIUM ou LONG (ver GREETING_LENGTHS).
   length          String       @default("LONG") @db.VarChar(10)
@@ -271,16 +274,29 @@ model AiSettings {
   instructions    String?      @db.VarChar(500)
   /// Tons sorteados a cada frase. Vazio: usa os tons padrão.
   tones           String[]     @default([])
-  encryptedApiKey String?      @map("encrypted_api_key")
-  iv              String?
-  authTag         String?      @map("auth_tag")
-  keyHint         String?      @map("key_hint") @db.VarChar(32)
   lastSuccessAt   DateTime?    @map("last_success_at") @db.Timestamptz(3)
   lastErrorAt     DateTime?    @map("last_error_at") @db.Timestamptz(3)
   lastError       String?      @map("last_error") @db.VarChar(500)
   updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   @@map("ai_settings")
+}
+
+/// API key de UM provedor de IA de uma organização. A empresa pode guardar várias (uma por
+/// provedor) e trocar de provedor sem perder as outras. Cifrada com AES-256-GCM
+/// (CREDENTIALS_ENCRYPTION_KEY); keyHint é o que o painel mostra ("sk-a••••1234").
+model AiProviderKey {
+  organizationId  String       @map("organization_id") @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider        String       @db.VarChar(20)
+  encryptedApiKey String       @map("encrypted_api_key")
+  iv              String
+  authTag         String       @map("auth_tag")
+  keyHint         String       @map("key_hint") @db.VarChar(32)
+  updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([organizationId, provider])
+  @@map("ai_provider_key")
 }
 
 /// Funcionário da Microsoft que a sincronização NÃO deve recriar: o admin o apagou do Celebre.

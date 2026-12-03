@@ -1,6 +1,7 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { Injectable, Logger } from '@nestjs/common';
-import { DEFAULT_TONES, describeAiError } from './ai-models';
+import { createChatClient, type ChatClient } from './ai-chat-client';
+import { DEFAULT_TONES } from './ai-models';
+import { AI_PROVIDERS, describeAiError, type AiProvider } from './ai-providers';
 import { AiSettingsService, type AiRuntimeConfig } from './ai-settings.service';
 import {
   DEFAULT_GREETING_LENGTH,
@@ -16,8 +17,6 @@ import {
   type GreetingStyle,
   type GreetingWriter,
 } from './greeting-writer';
-
-const REQUEST_TIMEOUT_MS = 30_000;
 
 /** As regras fixas. O tamanho entra conforme o painel (GREETING_LENGTHS). */
 function rulesFor(length: GreetingLength): string {
@@ -56,16 +55,18 @@ type Generated =
   { ok: true; text: string } | { ok: false; error: string; ruleBroken: boolean };
 
 /**
- * Gera a frase com a API da Anthropic, com a configuração do painel (AiSettingsService).
+ * Gera a frase com o provedor de IA escolhido no painel (Anthropic, OpenAI, Gemini...),
+ * com a configuração do AiSettingsService. Quem fala com cada provedor é o ChatClient.
  *
  * IA desligada, sem chave ou com falha: devolve null e o card usa o texto fixo.
  * Um problema na IA nunca impede os parabéns.
  */
 @Injectable()
-export class ClaudeGreetingWriter implements GreetingWriter {
-  private readonly logger = new Logger(ClaudeGreetingWriter.name);
-  /** Reaproveita o cliente enquanto a chave não muda. */
-  private cached: { apiKey: string; client: Anthropic } | null = null;
+export class AiGreetingWriter implements GreetingWriter {
+  private readonly logger = new Logger(AiGreetingWriter.name);
+  /** Reaproveita o cliente enquanto o provedor e a chave não mudam. */
+  private cached: { provider: AiProvider; apiKey: string; client: ChatClient } | null =
+    null;
 
   constructor(private readonly settings: AiSettingsService) {}
 
@@ -94,7 +95,7 @@ export class ClaudeGreetingWriter implements GreetingWriter {
     if (!config.apiKey) {
       return {
         ok: false,
-        error: 'Nenhuma API key configurada (nem no painel, nem no .env).',
+        error: `Nenhuma API key da ${AI_PROVIDERS[config.provider].name} configurada (nem no painel, nem no .env).`,
       };
     }
 
@@ -128,8 +129,7 @@ export class ClaudeGreetingWriter implements GreetingWriter {
     if (!config.apiKey) {
       return {
         ok: false,
-        error:
-          'Nenhuma API key configurada. Cadastre a chave na aba Inteligência artificial.',
+        error: `Nenhuma API key da ${AI_PROVIDERS[config.provider].name} configurada. Cadastre a chave na aba Inteligência artificial.`,
       };
     }
     const attempt = await this.attempt(organizationId, config, config.apiKey, request);
@@ -176,44 +176,40 @@ export class ClaudeGreetingWriter implements GreetingWriter {
     const tones = request.style ? tonesOf(request.style) : config.tones;
     const companyInstructions = request.style ? null : config.instructions;
     try {
-      const response = await this.clientFor(apiKey).messages.create({
+      const reply = await this.clientFor(config.provider, apiKey).complete({
         model: config.model,
-        max_tokens: 2000,
         // Mensagem longa tem mais chance de escorregar: um pouco mais de esforço compensa.
-        output_config: { effort: length === 'LONG' ? 'medium' : 'low' },
+        effort: length === 'LONG' ? 'medium' : 'low',
         system: systemPrompt(length, companyInstructions),
-        messages: [{ role: 'user', content: promptFor(request, tones) }],
+        prompt: promptFor(request, tones),
       });
 
-      if (response.stop_reason !== 'end_turn') {
+      if (!reply.finished) {
         return {
           ok: false,
           ruleBroken: true,
-          error: `A IA parou antes de terminar (stop_reason=${response.stop_reason}).`,
+          error: `A IA parou antes de terminar (stop_reason=${reply.stopReason}).`,
         };
       }
 
-      const text = normalizeGreeting(
-        response.content
-          .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-          .join(''),
-      );
+      const text = normalizeGreeting(reply.text);
       const problem = greetingProblem(text, request, length);
       if (problem) {
         return { ok: false, ruleBroken: true, error: `A mensagem da IA ${problem}.` };
       }
       return { ok: true, text };
     } catch (error) {
-      return { ok: false, ruleBroken: false, error: describeAiError(error) };
+      return {
+        ok: false,
+        ruleBroken: false,
+        error: describeAiError(config.provider, error),
+      };
     }
   }
 
-  private clientFor(apiKey: string): Anthropic {
-    if (this.cached?.apiKey !== apiKey) {
-      this.cached = {
-        apiKey,
-        client: new Anthropic({ apiKey, timeout: REQUEST_TIMEOUT_MS, maxRetries: 1 }),
-      };
+  private clientFor(provider: AiProvider, apiKey: string): ChatClient {
+    if (this.cached?.provider !== provider || this.cached.apiKey !== apiKey) {
+      this.cached = { provider, apiKey, client: createChatClient(provider, apiKey) };
     }
     return this.cached.client;
   }

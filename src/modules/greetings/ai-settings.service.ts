@@ -1,9 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AiSettings, Prisma } from '@prisma/client';
+import type { AiProviderKey, AiSettings, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvalidInputError } from '../../shared/errors/domain-errors';
-import { AI_MODELS, DEFAULT_AI_MODEL, DEFAULT_TONES } from './ai-models';
+import { DEFAULT_TONES } from './ai-models';
+import {
+  AI_PROVIDER_IDS,
+  AI_PROVIDERS,
+  defaultModelOf,
+  providerOf,
+  type AiModelOption,
+  type AiProvider,
+} from './ai-providers';
 import type { UpdateAiSettingsDto } from './dto/update-ai-settings.dto';
 import {
   DEFAULT_GREETING_LENGTH,
@@ -15,6 +23,7 @@ import { keyHint, SecretBox } from './secret-box';
 /** O que o GreetingWriter precisa para chamar a IA. Tem a chave em texto: nunca sai do servidor. */
 export interface AiRuntimeConfig {
   enabled: boolean;
+  provider: AiProvider;
   model: string;
   length: GreetingLength;
   instructions: string | null;
@@ -25,17 +34,37 @@ export interface AiRuntimeConfig {
 /** De onde vem a chave em uso. O painel tem prioridade sobre o .env. */
 export type AiKeySource = 'panel' | 'env' | 'none';
 
+export interface AiKeyStatus {
+  source: AiKeySource;
+  hint: string | null;
+  problem: string | null;
+}
+
+/** Um provedor como o painel vê: dados públicos + situação da chave DESTA empresa. */
+export interface AiProviderView {
+  id: AiProvider;
+  name: string;
+  envVar: string;
+  keyUrl: string;
+  keyPlaceholder: string;
+  models: readonly AiModelOption[];
+  key: AiKeyStatus;
+}
+
 /** O que o painel vê. Sem a chave: só a dica ("sk-a••••wxyz"). */
 export interface AiSettingsView {
   enabled: boolean;
+  /** Provedor em uso. `models` e `key` são os DELE (atalho para o painel). */
+  provider: AiProvider;
+  providers: AiProviderView[];
   model: string;
-  models: typeof AI_MODELS;
+  models: readonly AiModelOption[];
   length: GreetingLength;
   lengths: { id: GreetingLength; label: string; hint: string }[];
   instructions: string;
   tones: string[];
   defaultTones: string[];
-  key: { source: AiKeySource; hint: string | null; problem: string | null };
+  key: AiKeyStatus;
   canStoreKey: boolean;
   lastSuccessAt: Date | null;
   lastErrorAt: Date | null;
@@ -43,19 +72,26 @@ export interface AiSettingsView {
   updatedAt: Date | null;
 }
 
-interface ResolvedKey {
+interface ResolvedKey extends AiKeyStatus {
   apiKey: string | null;
-  source: AiKeySource;
-  hint: string | null;
-  problem: string | null;
+}
+
+/** A linha de configuração e as chaves salvas da organização, lidas juntas. */
+interface Stored {
+  row: AiSettings | null;
+  keys: AiProviderKey[];
+  provider: AiProvider;
 }
 
 /**
  * Configuração da IA dos parabéns, editada pelos admins no painel. Uma linha por
  * organização (chave primária = organizationId): a empresa A não vê a chave da B.
  *
- * Sem linha no banco, vale o padrão: IA ligada, Haiku, tons padrão e a ANTHROPIC_API_KEY
- * do .env. Quem já usava só o .env continua funcionando sem mexer em nada.
+ * A empresa pode guardar uma API key por provedor (Anthropic, OpenAI, Gemini...) e escolhe
+ * qual provedor está em uso. Trocar de provedor não apaga as outras chaves.
+ *
+ * Sem linha no banco, vale o padrão: IA ligada, Anthropic, Haiku, tons padrão e a
+ * ANTHROPIC_API_KEY do .env. Quem já usava só o .env continua funcionando sem mexer em nada.
  */
 @Injectable()
 export class AiSettingsService {
@@ -68,12 +104,27 @@ export class AiSettingsService {
   ) {}
 
   async view(organizationId: string): Promise<AiSettingsView> {
-    const row = await this.prisma.aiSettings.findUnique({ where: { organizationId } });
-    const { source, hint, problem } = this.resolveKey(row);
+    const { row, keys, provider } = await this.load(organizationId);
+    const providers = AI_PROVIDER_IDS.map((id): AiProviderView => {
+      const { name, envVar, keyUrl, keyPlaceholder, models } = AI_PROVIDERS[id];
+      const { source, hint, problem } = this.resolveKey(id, keys);
+      return {
+        id,
+        name,
+        envVar,
+        keyUrl,
+        keyPlaceholder,
+        models,
+        key: { source, hint, problem },
+      };
+    });
+    const active = providers.find((item) => item.id === provider)!;
     return {
       enabled: row?.enabled ?? true,
-      model: row?.model ?? DEFAULT_AI_MODEL,
-      models: AI_MODELS,
+      provider,
+      providers,
+      model: row?.model ?? defaultModelOf(provider),
+      models: active.models,
       length: lengthOf(row),
       lengths: Object.entries(GREETING_LENGTHS).map(([id, { label, hint }]) => ({
         id: id as GreetingLength,
@@ -83,7 +134,7 @@ export class AiSettingsService {
       instructions: row?.instructions ?? '',
       tones: row?.tones.length ? row.tones : DEFAULT_TONES,
       defaultTones: DEFAULT_TONES,
-      key: { source, hint, problem },
+      key: active.key,
       canStoreKey: this.secrets.available,
       lastSuccessAt: row?.lastSuccessAt ?? null,
       lastErrorAt: row?.lastErrorAt ?? null,
@@ -102,32 +153,51 @@ export class AiSettingsService {
       );
     }
 
+    const stored = await this.load(organizationId);
+    const provider = dto.provider ?? stored.provider;
+    // A chave enviada é do provedor indicado em keyProvider; sem ele, do provedor escolhido.
+    const keyProvider = dto.keyProvider ?? provider;
+
     const data: Prisma.AiSettingsUncheckedUpdateInput = { updatedAt: new Date() };
     if (dto.enabled !== undefined) data.enabled = dto.enabled;
+    if (dto.provider !== undefined && dto.provider !== stored.provider) {
+      data.provider = dto.provider;
+      // O modelo de um provedor não existe no outro: sem modelo no corpo, vale o padrão do novo.
+      data.model = dto.model ?? defaultModelOf(dto.provider);
+      data.lastError = null; // o erro antigo era do provedor anterior
+      data.lastErrorAt = null;
+    }
     if (dto.model !== undefined) data.model = dto.model;
     if (dto.length !== undefined) data.length = dto.length;
     if (dto.instructions !== undefined)
       data.instructions = dto.instructions.trim() || null;
     if (dto.tones !== undefined) data.tones = normalizeTones(dto.tones);
 
+    // A chave é gravada antes da configuração: se a cifra falhar (sem
+    // CREDENTIALS_ENCRYPTION_KEY → erro 400), nada é salvo.
     if (dto.removeApiKey) {
-      Object.assign(data, {
-        encryptedApiKey: null,
-        iv: null,
-        authTag: null,
-        keyHint: null,
+      await this.prisma.aiProviderKey.deleteMany({
+        where: { organizationId, provider: keyProvider },
       });
     } else if (dto.apiKey) {
       const apiKey = dto.apiKey.trim();
-      const sealed = this.secrets.seal(apiKey); // sem CREDENTIALS_ENCRYPTION_KEY: erro 400
-      Object.assign(data, {
+      const sealed = this.secrets.seal(apiKey);
+      const key = {
         encryptedApiKey: sealed.value,
         iv: sealed.iv,
         authTag: sealed.authTag,
         keyHint: keyHint(apiKey),
-        lastError: null, // o erro antigo era da chave anterior
-        lastErrorAt: null,
+        updatedAt: new Date(),
+      };
+      await this.prisma.aiProviderKey.upsert({
+        where: { organizationId_provider: { organizationId, provider: keyProvider } },
+        create: { ...key, organizationId, provider: keyProvider },
+        update: key,
       });
+      if (keyProvider === provider) {
+        data.lastError = null; // o erro antigo era da chave anterior
+        data.lastErrorAt = null;
+      }
     }
 
     await this.upsert(organizationId, data);
@@ -136,14 +206,15 @@ export class AiSettingsService {
 
   /** Lido a cada anúncio: uma mudança no painel vale na hora, sem reiniciar o servidor. */
   async runtime(organizationId: string): Promise<AiRuntimeConfig> {
-    const row = await this.prisma.aiSettings.findUnique({ where: { organizationId } });
+    const { row, keys, provider } = await this.load(organizationId);
     return {
       enabled: row?.enabled ?? true,
-      model: row?.model ?? DEFAULT_AI_MODEL,
+      provider,
+      model: row?.model ?? defaultModelOf(provider),
       length: lengthOf(row),
       instructions: row?.instructions ?? null,
       tones: row?.tones.length ? row.tones : DEFAULT_TONES,
-      apiKey: this.resolveKey(row).apiKey,
+      apiKey: this.resolveKey(provider, keys).apiKey,
     };
   }
 
@@ -157,6 +228,15 @@ export class AiSettingsService {
       lastErrorAt: new Date(),
       lastError: reason.slice(0, 500),
     });
+  }
+
+  /** Configuração e chaves em paralelo: são tabelas independentes. */
+  private async load(organizationId: string): Promise<Stored> {
+    const [row, keys] = await Promise.all([
+      this.prisma.aiSettings.findUnique({ where: { organizationId } }),
+      this.prisma.aiProviderKey.findMany({ where: { organizationId } }),
+    ]);
+    return { row, keys, provider: providerOf(row?.provider) };
   }
 
   /**
@@ -186,26 +266,30 @@ export class AiSettingsService {
     }
   }
 
-  /** Painel primeiro; se não houver (ou não der para abrir), a ANTHROPIC_API_KEY do .env. */
-  private resolveKey(row: AiSettings | null): ResolvedKey {
+  /**
+   * Painel primeiro; se não houver (ou não der para abrir), a variável do .env DAQUELE
+   * provedor (ex.: OPENAI_API_KEY para a OpenAI).
+   */
+  private resolveKey(provider: AiProvider, keys: AiProviderKey[]): ResolvedKey {
+    const { name, envVar } = AI_PROVIDERS[provider];
+    const saved = keys.find((key) => key.provider === provider);
     let problem: string | null = null;
 
-    if (row?.encryptedApiKey && row.iv && row.authTag) {
+    if (saved) {
       try {
         const apiKey = this.secrets.open({
-          value: row.encryptedApiKey,
-          iv: row.iv,
-          authTag: row.authTag,
+          value: saved.encryptedApiKey,
+          iv: saved.iv,
+          authTag: saved.authTag,
         });
-        return { apiKey, source: 'panel', hint: row.keyHint, problem: null };
+        return { apiKey, source: 'panel', hint: saved.keyHint, problem: null };
       } catch {
-        problem =
-          'A API key salva no painel não pode ser lida: CREDENTIALS_ENCRYPTION_KEY mudou ou está vazia. Salve a chave de novo.';
+        problem = `A API key da ${name} salva no painel não pode ser lida: CREDENTIALS_ENCRYPTION_KEY mudou ou está vazia. Salve a chave de novo.`;
         this.logger.warn(problem);
       }
     }
 
-    const envKey = this.config.get<string>('ANTHROPIC_API_KEY')?.trim();
+    const envKey = this.config.get<string>(envVar)?.trim();
     if (envKey) return { apiKey: envKey, source: 'env', hint: keyHint(envKey), problem };
     return { apiKey: null, source: 'none', hint: null, problem };
   }
