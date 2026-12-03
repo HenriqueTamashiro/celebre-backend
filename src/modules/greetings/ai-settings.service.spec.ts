@@ -332,6 +332,50 @@ describe('AiSettingsService', () => {
       });
     });
 
+    it('chave colada com o rótulo "api-key" é salva limpa', async () => {
+      const service = serviceWith();
+
+      await service.update(ORG_SOLO, {
+        provider: 'azure',
+        apiKey: `api-key${AZURE_KEY}`,
+        endpoint: 'https://meu-recurso.openai.azure.com',
+      });
+
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        apiKey: AZURE_KEY,
+      });
+    });
+
+    it('chave salva antes da limpeza (com "api-key" na frente) é lida limpa', async () => {
+      const service = serviceWith();
+      await service.update(ORG_SOLO, {
+        provider: 'azure',
+        apiKey: AZURE_KEY,
+        endpoint: 'https://meu-recurso.openai.azure.com',
+      });
+      // Simula a linha antiga: a chave cifrada COM o rótulo.
+      const sealed = new SecretBox(
+        configWith({ CREDENTIALS_ENCRYPTION_KEY: ENCRYPTION_KEY }),
+      ).seal(`api-key${AZURE_KEY}`);
+      const id = keyId(ORG_SOLO, 'azure');
+      keys.set(id, {
+        ...keys.get(id),
+        encryptedApiKey: sealed.value,
+        iv: sealed.iv,
+        authTag: sealed.authTag,
+      });
+
+      await expect(service.runtime(ORG_SOLO)).resolves.toMatchObject({
+        apiKey: AZURE_KEY,
+      });
+    });
+
+    it('chave com espaço no meio é recusada', async () => {
+      await expect(
+        serviceWith().update(ORG_SOLO, { apiKey: 'sk-ant-1234567890 abcdefghij' }),
+      ).rejects.toBeInstanceOf(InvalidInputError);
+    });
+
     it('sem endpoint, recusa salvar a chave', async () => {
       await expect(
         serviceWith().update(ORG_SOLO, { provider: 'azure', apiKey: AZURE_KEY }),

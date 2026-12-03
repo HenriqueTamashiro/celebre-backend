@@ -240,24 +240,46 @@ describe('AiGreetingWriter', () => {
       expect(body).not.toHaveProperty('reasoning_effort');
     });
 
-    it('no Azure, 404 explica que é o nome da implantação', async () => {
-      fetchMock.mockImplementation(() =>
+    it('no Azure, 404 lista as implantações que existem no recurso', async () => {
+      fetchMock.mockImplementation((url: string) =>
         Promise.resolve(
-          new Response(JSON.stringify({ error: { code: 'DeploymentNotFound' } }), {
-            status: 404,
-          }),
+          url.includes('/openai/deployments?')
+            ? new Response(
+                JSON.stringify({ data: [{ id: 'Solo-gpt-4', model: 'gpt-4.1' }] }),
+                { status: 200 },
+              )
+            : new Response(JSON.stringify({ error: { code: 'DeploymentNotFound' } }), {
+                status: 404,
+              }),
         ),
       );
 
       await writerWith({
         provider: 'azure',
-        model: 'nao-existe',
+        model: 'gpt-5-mini',
         endpoint: 'https://meu-recurso.openai.azure.com',
       }).write(ORG_SOLO, request);
 
       expect(recordFailure).toHaveBeenCalledWith(
         ORG_SOLO,
-        expect.stringContaining('nome da implantação'),
+        'A implantação "gpt-5-mini" não existe no Azure. Implantações disponíveis neste recurso: Solo-gpt-4 (gpt-4.1). Ajuste o campo Implantação.',
+      );
+    });
+
+    it('no Azure, se não der para listar, ainda explica o 404', async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response('{}', { status: 404 })),
+      );
+
+      await writerWith({
+        provider: 'azure',
+        model: 'gpt-5-mini',
+        endpoint: 'https://meu-recurso.openai.azure.com',
+      }).write(ORG_SOLO, request);
+
+      expect(recordFailure).toHaveBeenCalledWith(
+        ORG_SOLO,
+        expect.stringContaining('Confira o nome no portal do Azure'),
       );
     });
 

@@ -7,6 +7,8 @@ import { DEFAULT_TONES } from './ai-models';
 import {
   AI_PROVIDER_IDS,
   AI_PROVIDERS,
+  API_KEY_PATTERN,
+  cleanApiKey,
   defaultModelOf,
   normalizeAzureEndpoint,
   providerOf,
@@ -196,7 +198,12 @@ export class AiSettingsService {
         where: { organizationId, provider: keyProvider },
       });
     } else if (dto.apiKey) {
-      const apiKey = dto.apiKey.trim();
+      const apiKey = cleanApiKey(dto.apiKey);
+      if (!API_KEY_PATTERN.test(apiKey)) {
+        throw new InvalidInputError(
+          'API key inválida: cole só a chave, sem espaços no meio.',
+        );
+      }
       const sealed = this.secrets.seal(apiKey);
       const keyEndpoint = endpoint ?? savedKey?.endpoint ?? null;
       if (AI_PROVIDERS[keyProvider].endpoint && !keyEndpoint) {
@@ -330,11 +337,15 @@ export class AiSettingsService {
 
     if (saved) {
       try {
-        const apiKey = this.secrets.open({
-          value: saved.encryptedApiKey,
-          iv: saved.iv,
-          authTag: saved.authTag,
-        });
+        // cleanApiKey também na leitura: corrige chaves salvas antes da limpeza existir
+        // (ex.: "api-key" grudado na frente).
+        const apiKey = cleanApiKey(
+          this.secrets.open({
+            value: saved.encryptedApiKey,
+            iv: saved.iv,
+            authTag: saved.authTag,
+          }),
+        );
         const endpoint = endpointInfo ? normalizeAzureEndpoint(saved.endpoint) : null;
         if (!endpointInfo || endpoint) {
           return {

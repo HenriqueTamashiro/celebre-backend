@@ -246,6 +246,48 @@ export function normalizeAzureEndpoint(value: string | null | undefined): string
   return allowed ? url.origin.toLowerCase() : null;
 }
 
+/**
+ * Rótulos que costumam vir grudados na chave quando ela é copiada do portal ou de um
+ * exemplo de código. Ordem importa: o mais longo primeiro.
+ *
+ *   "api-key: abc123"            → "abc123"
+ *   "api-keyabc123"              → "abc123"   (rótulo colado sem separador)
+ *   "Authorization: Bearer sk-1" → "sk-1"
+ *   "OPENAI_API_KEY=sk-1"        → "sk-1"
+ *   "\"sk-1\""                    → "sk-1"
+ */
+const KEY_LABELS = [
+  /^authorization\s*[:=]?\s*/i,
+  /^bearer\s+/i,
+  /^[a-z_]*api_key\s*[:=]\s*/i, // OPENAI_API_KEY=..., AZURE_OPENAI_API_KEY=...
+  /^(x-)?api-key\s*[:=]?\s*/i,
+];
+
+/** Formato final de uma chave: 20 a 300 caracteres sem espaço. */
+export const API_KEY_PATTERN = /^\S{20,300}$/;
+
+/** Tira espaços, aspas e rótulos colados. Depois disso, a chave deve casar com API_KEY_PATTERN. */
+export function cleanApiKey(raw: string): string {
+  let key = raw.trim();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const label of KEY_LABELS) {
+      const next = key.replace(label, '');
+      if (next !== key) {
+        key = next.trim();
+        changed = true;
+      }
+    }
+    const unquoted = key.replace(/^(["'`])(.*)\1$/, '$2').trim();
+    if (unquoted !== key) {
+      key = unquoted;
+      changed = true;
+    }
+  }
+  return key;
+}
+
 /** IDs de modelo: letras, números e . _ : / - (ex.: "openai/gpt-5-mini"). Cabe no VARCHAR(64). */
 export const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
 
@@ -275,6 +317,11 @@ export function describeAiError(provider: AiProvider, error: unknown): string {
   if (status === 401) return `API key da ${name} inválida ou revogada.`;
   if (status === 403)
     return `A API key da ${name} não tem permissão para usar este modelo.`;
+  const hint =
+    typeof error === 'object' && error !== null && 'hint' in error
+      ? error.hint
+      : undefined;
+  if (typeof hint === 'string' && hint) return hint;
   if (status === 404 && provider === 'azure') {
     return 'Implantação não encontrada no Azure: confira o nome da implantação (campo Modelo) e o endpoint.';
   }

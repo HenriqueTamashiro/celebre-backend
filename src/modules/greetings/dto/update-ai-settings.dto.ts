@@ -66,10 +66,14 @@ export class UpdateAiSettingsDto {
   @IsIn(AI_PROVIDER_IDS, { message: 'Provedor de IA não suportado.' })
   keyProvider?: AiProvider;
 
-  /** Nova chave. Nunca é devolvida pela API depois de salva. */
+  /**
+   * Nova chave. Nunca é devolvida pela API depois de salva. Aceita o texto como foi colado
+   * (ex.: "api-key: abc..." ou "Bearer sk-..."): o service tira o rótulo com cleanApiKey
+   * e só então confere o formato.
+   */
   @IsOptional()
   @IsString()
-  @Matches(/^\S{20,300}$/, { message: 'API key inválida.' })
+  @MaxLength(400)
   apiKey?: string;
 
   /**

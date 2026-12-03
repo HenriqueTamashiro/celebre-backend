@@ -29,6 +29,8 @@ export class AiHttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Explicação pronta para o admin (ex.: as implantações que existem no Azure). */
+    readonly hint?: string,
   ) {
     super(message);
   }
@@ -50,9 +52,7 @@ export function createChatClient(
   if (info.api === 'anthropic') return new AnthropicChatClient(apiKey);
   if (info.api === 'azure') {
     if (!endpoint) throw new Error('Endpoint do Azure não configurado.');
-    return new OpenAiCompatibleChatClient(provider, `${endpoint}/openai/v1`, {
-      'api-key': apiKey,
-    });
+    return new AzureChatClient(endpoint, apiKey);
   }
   return new OpenAiCompatibleChatClient(provider, info.baseUrl!, {
     authorization: `Bearer ${apiKey}`,
@@ -82,6 +82,66 @@ class AnthropicChatClient implements ChatClient {
       finished: response.stop_reason === 'end_turn',
       stopReason: String(response.stop_reason),
     };
+  }
+}
+
+/**
+ * Azure OpenAI: igual aos compatíveis, mas o "modelo" é o nome de uma implantação criada
+ * pela empresa. Quando ela não existe (404), lista as que existem no recurso para o painel
+ * dizer exatamente o que digitar.
+ */
+class AzureChatClient implements ChatClient {
+  private readonly inner: OpenAiCompatibleChatClient;
+
+  constructor(
+    private readonly endpoint: string,
+    private readonly apiKey: string,
+  ) {
+    this.inner = new OpenAiCompatibleChatClient('azure', `${endpoint}/openai/v1`, {
+      'api-key': apiKey,
+    });
+  }
+
+  async complete(request: ChatRequest): Promise<ChatReply> {
+    try {
+      return await this.inner.complete(request);
+    } catch (error) {
+      if (!(error instanceof AiHttpError) || error.status !== 404) throw error;
+      const deployments = await this.listDeployments();
+      const available = deployments?.length
+        ? `Implantações disponíveis neste recurso: ${deployments.join(', ')}.`
+        : 'Confira o nome no portal do Azure (Azure AI Foundry → Implantações).';
+      throw new AiHttpError(
+        404,
+        error.message,
+        `A implantação "${request.model}" não existe no Azure. ${available} Ajuste o campo Implantação.`,
+      );
+    }
+  }
+
+  /**
+   * GET /openai/deployments (API de dados do Azure OpenAI). A versão 2022-12-01 é a que
+   * ainda lista as implantações com a chave do recurso. Falhou: null (só perde a dica).
+   */
+  private async listDeployments(): Promise<string[] | null> {
+    try {
+      const response = await fetch(
+        `${this.endpoint}/openai/deployments?api-version=2022-12-01`,
+        {
+          headers: { 'api-key': this.apiKey },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (!response.ok) return null;
+      const body = (await response.json()) as {
+        data?: { id?: string; model?: string }[];
+      };
+      return (body.data ?? [])
+        .filter((item) => item.id)
+        .map((item) => (item.model ? `${item.id} (${item.model})` : item.id!));
+    } catch {
+      return null;
+    }
   }
 }
 
