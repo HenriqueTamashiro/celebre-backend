@@ -48,6 +48,20 @@ export class MessagePreviewService {
     return greetingPromptPreview(greetingRequestOf(noticeSource(dto))!);
   }
 
+  /**
+   * Exemplo da IA para uma ocorrência real da Agenda (pessoa e data de verdade). O nome
+   * continua não indo para a IA: vira {pessoa} no pedido e volta só aqui, no servidor.
+   */
+  occurrence(organizationId: string, source: MessageSource): Promise<GreetingTestResult> {
+    if (!source.useAi) {
+      return Promise.resolve({
+        ok: false,
+        error: 'Este item publica o texto-base: a IA está desligada nele.',
+      });
+    }
+    return this.run(organizationId, source);
+  }
+
   private async run(
     organizationId: string,
     source: MessageSource,

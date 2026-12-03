@@ -1,4 +1,5 @@
 import type { AiGreetingWriter } from '../greetings/ai-greeting-writer.service';
+import type { MessageSource } from './domain/message';
 import type { AiPreviewDto } from './dto/celebration-template.dto';
 import { MessagePreviewService } from './message-preview.service';
 
@@ -53,5 +54,49 @@ describe('MessagePreviewService — prévia do prompt', () => {
     expect(prompt).toContain('<ocasiao>10 anos de Aniversário da empresa</ocasiao>');
     expect(prompt).toContain('Texto obrigatório: 10 anos');
     expect(prompt).not.toContain('{pessoa}');
+  });
+});
+
+describe('MessagePreviewService — exemplo de um item da Agenda', () => {
+  const source: MessageSource = {
+    baseText: '🎂 Parabéns, {Nome}!',
+    useAi: true,
+    aiInstructions: null,
+    aiPrompt: null,
+    values: { Nome: 'Victor Almeida', PrimeiroNome: 'Victor' },
+    person: { name: 'Victor Almeida', aadObjectId: null },
+    occasion: 'aniversário de uma pessoa do time',
+    requiredText: null,
+    style: { length: 'SHORT', tones: [] },
+    mentions: [],
+    imageFile: null,
+  };
+
+  it('pede à IA com {pessoa} e devolve o texto com o nome de verdade', async () => {
+    const preview = jest.fn().mockResolvedValue({
+      ok: true,
+      model: 'gpt-4.1',
+      text: 'Feliz aniversário, {pessoa}! 🎉',
+    });
+    const service = new MessagePreviewService({ preview } as unknown as AiGreetingWriter);
+
+    const result = await service.occurrence('org-1', source);
+
+    expect(result).toEqual({
+      ok: true,
+      model: 'gpt-4.1',
+      text: 'Feliz aniversário, Victor Almeida! 🎉',
+    });
+    expect(JSON.stringify(preview.mock.calls)).not.toContain('Victor');
+  });
+
+  it('item com a IA desligada: não chama a IA', async () => {
+    const preview = jest.fn();
+    const service = new MessagePreviewService({ preview } as unknown as AiGreetingWriter);
+
+    const result = await service.occurrence('org-1', { ...source, useAi: false });
+
+    expect(result.ok).toBe(false);
+    expect(preview).not.toHaveBeenCalled();
   });
 });
