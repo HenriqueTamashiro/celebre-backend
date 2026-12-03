@@ -84,6 +84,12 @@ Datas que não dependem de funcionário: **todo ano** (dia/mês, com ano opciona
 `{Anos}`) ou **uma vez só** (data completa). Também têm canal, horário, texto-base e IA.
 Marcadores: `{Título}`, `{Anos}`, `{Data}`.
 
+**Mensagem da IA fixada:** nos anúncios a IA não escreve sozinha. "✨ Gerar mensagem com IA"
+(ou "↻ Gerar outro") cria o texto, que fica salvo no anúncio (`notice.ai_text`) e é publicado
+exatamente assim, sem chamar a IA de novo. Dá para editar o texto à mão ou limpar (sem texto
+fixado, a IA escreve na hora). Num anúncio anual que conta `{Anos}`, o texto fixado só vale
+enquanto traz os anos certos; no ano seguinte, a IA escreve um novo na hora.
+
 ## Pessoas marcadas e imagem (celebrações e anúncios)
 
 - **@ Marcar pessoa:** abre a lista de funcionários com conta Microsoft. O texto-base recebe

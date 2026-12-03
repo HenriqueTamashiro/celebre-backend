@@ -224,6 +224,7 @@ function ofTemplate(
     employee,
     notice: null,
     customText: null,
+    fixedText: null,
     message: templateMessage(
       template,
       values,
@@ -310,6 +311,17 @@ export function noticeMessage(
   };
 }
 
+/**
+ * A mensagem fixada do anúncio, se ainda serve. Num anúncio anual que conta os anos
+ * ("10 anos da empresa"), o texto do ano passado diz "9 anos": se ele não traz os anos
+ * deste ano, a IA escreve um novo na hora (com os anos certos).
+ */
+export function fixedTextOf(notice: Notice, years: number | null): string | null {
+  if (!notice.useAi || !notice.aiText) return null;
+  if (years && !notice.aiText.includes(yearsLabel(years))) return null;
+  return notice.aiText;
+}
+
 function ofNotice(notice: Notice, hit: RuleHit): Occurrence {
   const years = hit.years && hit.years > 0 ? hit.years : null;
   const values = {
@@ -332,6 +344,7 @@ function ofNotice(notice: Notice, hit: RuleHit): Occurrence {
     employee: null,
     notice,
     customText: null,
+    fixedText: fixedTextOf(notice, years),
     message: noticeMessage(notice, values, years),
   };
 }

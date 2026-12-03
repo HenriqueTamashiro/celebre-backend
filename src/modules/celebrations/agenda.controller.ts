@@ -73,11 +73,13 @@ export interface AgendaItem {
    * null: sai a mensagem automática (IA ou texto-base).
    */
   customMessage: string | null;
+  /** Só anúncios: a mensagem da IA fixada no anúncio, com os nomes. null: não há. */
+  fixedMessage: string | null;
   /**
-   * "custom": publica a mensagem editada para este dia; "ai": a IA escreve na hora de
-   * publicar; "text": publica o texto-base.
+   * "custom": publica a mensagem editada para este dia; "fixed": a mensagem da IA fixada
+   * no anúncio; "ai": a IA escreve na hora de publicar; "text": publica o texto-base.
    */
-  writtenBy: 'custom' | 'ai' | 'text';
+  writtenBy: 'custom' | 'fixed' | 'ai' | 'text';
   /** Quando saiu no Teams (ISO). null: ainda não publicada. */
   postedAt: string | null;
 }
@@ -267,11 +269,16 @@ function toAgendaItem(
     customMessage: occurrence.customText
       ? customTextForDisplay(occurrence.customText, occurrence.message)
       : null,
+    fixedMessage: occurrence.fixedText
+      ? customTextForDisplay(occurrence.fixedText, occurrence.message)
+      : null,
     writtenBy: occurrence.customText
       ? 'custom'
-      : request && context.aiActive
-        ? 'ai'
-        : 'text',
+      : occurrence.fixedText
+        ? 'fixed'
+        : request && context.aiActive
+          ? 'ai'
+          : 'text',
     postedAt: context.postedAt?.toISOString() ?? null,
   };
 }

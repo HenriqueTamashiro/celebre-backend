@@ -6,6 +6,7 @@ import { normalizeTones } from '../greetings/ai-settings.service';
 import { ImageStorage } from '../uploads/image-storage.service';
 import { requireOwnChannel, resolveMentions } from './celebration-templates.service';
 import { CelebrationDate } from './domain/celebration-date';
+import { customTextToMarkers } from './domain/message';
 import type { NoticeDto } from './dto/celebration-template.dto';
 
 /**
@@ -59,6 +60,18 @@ export class NoticesService {
     // CelebrationDate.of valida (31/04, 29/02 de ano não bissexto…) e lança InvalidInputError.
     const date = CelebrationDate.of(dto.day, dto.month, year);
 
+    const mentions = await resolveMentions(
+      this.prisma,
+      organizationId,
+      dto.baseText,
+      dto.mentions,
+    );
+    // A mensagem fixada volta aos marcadores ("@Diego Manarelli" → "{marcado1}"): o card
+    // põe a @menção na hora de publicar. Sem IA, não há mensagem fixada.
+    const aiText = dto.useAi
+      ? customTextToMarkers(dto.aiText ?? '', { person: null, mentions }) || null
+      : null;
+
     return {
       emoji: dto.emoji.trim(),
       title: dto.title.trim(),
@@ -75,12 +88,8 @@ export class NoticesService {
       aiLength: dto.aiLength,
       aiTones: normalizeTones(dto.aiTones),
       baseText: dto.baseText.trim(),
-      mentions: await resolveMentions(
-        this.prisma,
-        organizationId,
-        dto.baseText,
-        dto.mentions,
-      ),
+      mentions,
+      aiText,
       imageFile: await this.images.requireOwn(organizationId, dto.imageFile),
     };
   }

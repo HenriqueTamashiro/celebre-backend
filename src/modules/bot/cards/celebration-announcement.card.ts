@@ -48,13 +48,15 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
 
   async create(occurrence: Occurrence): Promise<Partial<Activity>> {
     const source = occurrence.message;
-    // Mensagem editada à mão na Agenda para este dia: sai exatamente assim (sem IA).
-    const request = occurrence.customText ? null : greetingRequestOf(source);
+    // Mensagem editada na Agenda para este dia, ou a da IA fixada no anúncio: sai
+    // exatamente assim, sem chamar a IA de novo.
+    const ready = occurrence.customText ?? occurrence.fixedText;
+    const request = ready ? null : greetingRequestOf(source);
     const fromAi = request
       ? await this.writer.write(occurrence.organizationId, request)
       : null;
     const withPerson = placePerson(
-      occurrence.customText ?? fromAi ?? withPersonMarkers(source.baseText, source),
+      ready ?? fromAi ?? withPersonMarkers(source.baseText, source),
       source,
     );
 

@@ -34,6 +34,11 @@ export interface Occurrence {
    * {marcado1}. null: a mensagem sai da IA ou do texto-base, como sempre.
    */
   customText: string | null;
+  /**
+   * Só anúncios: a mensagem da IA fixada no anúncio (notice.ai_text), com {marcado1}.
+   * Sai sem chamar a IA. null: a IA escreve na hora (ou sai o texto-base).
+   */
+  fixedText: string | null;
 }
 
 export function templateKey(templateId: string, employeeId: string): string {

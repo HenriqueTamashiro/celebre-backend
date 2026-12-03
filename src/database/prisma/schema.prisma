@@ -206,6 +206,9 @@ model Notice {
   mentions       Json                 @default("[]")
   /// Imagem do post: "<organizationId>/<uuid>.jpg" dentro de CELEBRE_UPLOADS_DIR. null: sem imagem.
   imageFile      String?              @map("image_file") @db.VarChar(100)
+  /// Mensagem da IA FIXADA no anúncio (gerada no painel só quando pedida), com {marcado1}…
+  /// Sai exatamente assim, sem chamar a IA. null: a IA escreve na hora de publicar.
+  aiText         String?              @map("ai_text") @db.VarChar(4000)
   createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 

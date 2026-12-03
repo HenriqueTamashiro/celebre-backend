@@ -13,10 +13,12 @@ describe('card publicado no canal', () => {
   const occurrence = (
     message: Partial<MessageSource>,
     customText: string | null = null,
+    fixedText: string | null = null,
   ): Occurrence =>
     ({
       organizationId: 'org-1',
       customText,
+      fixedText,
       emoji: '🏖️',
       title: 'COWé na areia',
       message: {
@@ -41,11 +43,12 @@ describe('card publicado no canal', () => {
     message: Partial<MessageSource>,
     aiText: string | null = null,
     customText: string | null = null,
+    fixedText: string | null = null,
   ) {
     write.mockReset().mockResolvedValue(aiText);
     const writer = { write } as unknown as GreetingWriter;
     const activity = await new CelebrationAnnouncementCard(writer, images).create(
-      occurrence(message, customText),
+      occurrence(message, customText, fixedText),
     );
     const content = activity.attachments![0].content as {
       body: { type: string; text?: string; url?: string }[];
@@ -138,5 +141,24 @@ describe('card publicado no canal', () => {
       'Parabéns, **<at>Victor Almeida</at>**! O bolo é do **<at>Diego Manarelli</at>**.',
     );
     expect(card.entities).toHaveLength(2);
+  });
+
+  it('anúncio com a mensagem da IA fixada: sai ela, sem chamar a IA de novo', async () => {
+    const card = await render(
+      { baseText: '{@Diego Manarelli} avisou', useAi: true, mentions: [diego] },
+      'texto novo que não deve sair',
+      null,
+      'Sexta tem COWé! Quem avisou foi {marcado1}. 🏖️',
+    );
+
+    expect(write).not.toHaveBeenCalled();
+    expect(card.texts[1]).toBe(
+      'Sexta tem COWé! Quem avisou foi **<at>Diego Manarelli</at>**. 🏖️',
+    );
+  });
+
+  it('a mensagem editada para o dia vale mais que a fixada no anúncio', async () => {
+    const card = await render({ useAi: true }, null, 'Texto do dia', 'Texto fixado');
+    expect(card.texts[1]).toBe('Texto do dia');
   });
 });

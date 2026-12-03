@@ -22,6 +22,7 @@ import { CelebrationRule, NoticeRecurrence } from '@prisma/client';
 import { MAX_TONE_LENGTH, MAX_TONES } from '../../greetings/ai-models';
 import { GREETING_LENGTHS, type GreetingLength } from '../../greetings/greeting-writer';
 import { MAX_MENTIONS } from '../domain/mentions';
+import { MAX_CUSTOM_TEXT_LENGTH } from '../domain/message';
 
 /** De 5 em 5 minutos: 09:00, 09:05… 23:55 (o agendador publica em janelas de 5 minutos). */
 const TIME = /^([01]\d|2[0-3]):[0-5][05]$/;
@@ -178,6 +179,17 @@ export class NoticeDto extends MessageStyleDto {
   @MinLength(1, { message: 'Escreva o texto.' })
   @MaxLength(1000)
   baseText: string;
+
+  /**
+   * Mensagem da IA fixada no anúncio, como o painel mostra (com "@Diego Manarelli").
+   * null ou vazio: a IA escreve na hora de publicar. Ignorada com useAi = false.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_CUSTOM_TEXT_LENGTH, {
+    message: `A mensagem pode ter no máximo ${MAX_CUSTOM_TEXT_LENGTH} caracteres.`,
+  })
+  aiText?: string | null;
 }
 
 /**

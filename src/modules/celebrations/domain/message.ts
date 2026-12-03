@@ -121,7 +121,10 @@ export const MAX_CUSTOM_TEXT_LENGTH = 2000;
  *   "Parabéns, {pessoa}! {marcado1} preparou o bolo."
  *   → "Parabéns, @Victor Almeida! @Diego Manarelli preparou o bolo."
  */
-export function customTextForDisplay(text: string, source: MessageSource): string {
+export function customTextForDisplay(
+  text: string,
+  source: Pick<MessageSource, 'person' | 'mentions'>,
+): string {
   const person = source.person;
   const withPerson = person
     ? text
@@ -138,7 +141,10 @@ export function customTextForDisplay(text: string, source: MessageSource): strin
  *
  *   "Parabéns, @Victor Almeida!" → "Parabéns, {pessoa}!"
  */
-export function customTextToMarkers(text: string, source: MessageSource): string {
+export function customTextToMarkers(
+  text: string,
+  source: Pick<MessageSource, 'person' | 'mentions'>,
+): string {
   const names: Array<{ name: string; marker: string }> = [
     ...(source.person ? [{ name: source.person.name, marker: PERSON_PLACEHOLDER }] : []),
     ...source.mentions.map((mention, index) => ({
