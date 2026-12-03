@@ -128,6 +128,7 @@ cron (a cada 5 min) → DailyCelebrationAnnouncer.announceToday(org)
 | `GET/POST/PUT/DELETE /celebrations` | celebrações (modelos); as padrão não podem ser excluídas |
 | `GET/POST/PUT/DELETE /notices` | anúncios (datas fixas e avisos de um dia) |
 | `GET /agenda?from=&to=` · `GET /agenda/upcoming?days=` | o que será publicado, com a mensagem e o prompt da IA |
+| `POST /agenda/ai-preview` · `PUT/DELETE /agenda/message` | exemplo da IA de um item; mensagem editada só para aquele dia |
 | `GET /auth/me` | `@CurrentUserId()` lê o `sub` do JWT validado, e não um id enviado pelo cliente |
 
 ### Dados do cliente × dados confiáveis

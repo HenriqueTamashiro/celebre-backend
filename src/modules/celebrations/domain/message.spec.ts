@@ -1,4 +1,6 @@
 import {
+  customTextForDisplay,
+  customTextToMarkers,
   fillPlaceholders,
   greetingRequestOf,
   previewText,
@@ -66,5 +68,45 @@ describe('mensagem de uma ocorrência', () => {
       'Hoje é Dia da Consciência Negra',
     );
     expect(greetingRequestOf(notice)?.mentionsPerson).toBe(false);
+  });
+});
+
+describe('mensagem editada para um dia (Agenda)', () => {
+  const source: MessageSource = {
+    baseText: '',
+    useAi: true,
+    aiInstructions: null,
+    aiPrompt: null,
+    values: {},
+    person: { name: 'Ana Maria', aadObjectId: 'aad-ana' },
+    occasion: 'aniversário',
+    requiredText: null,
+    style: { length: 'SHORT', tones: [] },
+    mentions: [
+      { aadObjectId: 'aad-ana-souza', name: 'Ana Maria Souza' },
+      { aadObjectId: 'aad-diego', name: 'Diego Manarelli' },
+    ],
+    imageFile: null,
+  };
+
+  it('nomes (com ou sem @) voltam a ser marcadores; o mais longo primeiro', () => {
+    expect(
+      customTextToMarkers(
+        '  Parabéns, @Ana Maria! A @Ana Maria Souza e Diego Manarelli trouxeram bolo.  ',
+        source,
+      ),
+    ).toBe('Parabéns, {pessoa}! A {marcado1} e {marcado2} trouxeram bolo.');
+  });
+
+  it('tira <at> digitado à mão: só o código cria menções', () => {
+    expect(customTextToMarkers('Oi <at>Fulano</at>!', source)).toBe('Oi Fulano!');
+  });
+
+  it('o painel mostra os marcadores como @nomes (ida e volta dá o mesmo texto)', () => {
+    const shown = customTextForDisplay('Parabéns, {pessoa}! Valeu, {marcado2}.', source);
+    expect(shown).toBe('Parabéns, @Ana Maria! Valeu, @Diego Manarelli.');
+    expect(customTextToMarkers(shown, source)).toBe(
+      'Parabéns, {pessoa}! Valeu, {marcado2}.',
+    );
   });
 });

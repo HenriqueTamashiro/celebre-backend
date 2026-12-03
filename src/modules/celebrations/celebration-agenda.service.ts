@@ -73,13 +73,14 @@ export class CelebrationAgenda {
     to: PlainDate,
   ): Promise<Occurrence[]> {
     await this.templates.ensureDefaults(organizationId);
-    const [templates, employees, fields, notices] = await Promise.all([
+    const [templates, employees, fields, notices, customTexts] = await Promise.all([
       this.prisma.celebrationTemplate.findMany({
         where: { organizationId, active: true },
       }),
       this.prisma.employee.findMany({ where: { organizationId } }),
       this.prisma.employeeField.findMany({ where: { organizationId } }),
       this.prisma.notice.findMany({ where: { organizationId, active: true } }),
+      this.customTextsBetween(organizationId, from, to),
     ]);
 
     const result: Occurrence[] = [];
@@ -100,11 +101,64 @@ export class CelebrationAgenda {
       }
     }
 
+    for (const occurrence of result) {
+      occurrence.customText = customTexts.get(postedKeyOf(occurrence)) ?? null;
+    }
+
     return result.sort(
       (a, b) =>
         compareDates(a.date, b.date) ||
         a.time.localeCompare(b.time) ||
         a.label.localeCompare(b.label),
+    );
+  }
+
+  /**
+   * Guarda (ou troca) a mensagem editada à mão de uma ocorrência, já com os marcadores.
+   * Ex.: Aniversário do Victor em 08/12 → "Parabéns, {pessoa}! Hoje tem bolo às 15h."
+   */
+  async saveCustomText(occurrence: Occurrence, text: string): Promise<void> {
+    const id = this.customTextId(occurrence);
+    await this.prisma.occurrenceMessage.upsert({
+      where: { organizationId_subjectKey_occursOn: id },
+      create: { ...id, text },
+      update: { text, updatedAt: new Date() },
+    });
+  }
+
+  /** Volta ao automático (IA ou texto-base). */
+  async removeCustomText(occurrence: Occurrence): Promise<void> {
+    await this.prisma.occurrenceMessage.deleteMany({
+      where: this.customTextId(occurrence),
+    });
+  }
+
+  private customTextId(occurrence: Occurrence) {
+    return {
+      organizationId: occurrence.organizationId,
+      subjectKey: occurrence.key,
+      occursOn: toUtcMidnight(occurrence.date),
+    };
+  }
+
+  /** Mensagens editadas no período. Chave igual à do postedBetween: "<ocorrência>|<dia>". */
+  private async customTextsBetween(
+    organizationId: string,
+    from: PlainDate,
+    to: PlainDate,
+  ): Promise<Map<string, string>> {
+    const rows = await this.prisma.occurrenceMessage.findMany({
+      where: {
+        organizationId,
+        occursOn: { gte: toUtcMidnight(from), lte: toUtcMidnight(to) },
+      },
+      select: { subjectKey: true, occursOn: true, text: true },
+    });
+    return new Map(
+      rows.map((row) => [
+        postedKey(row.subjectKey, row.occursOn.toISOString().slice(0, 10)),
+        row.text,
+      ]),
     );
   }
 
@@ -169,6 +223,7 @@ function ofTemplate(
     template,
     employee,
     notice: null,
+    customText: null,
     message: templateMessage(
       template,
       values,
@@ -276,6 +331,7 @@ function ofNotice(notice: Notice, hit: RuleHit): Occurrence {
     template: null,
     employee: null,
     notice,
+    customText: null,
     message: noticeMessage(notice, values, years),
   };
 }

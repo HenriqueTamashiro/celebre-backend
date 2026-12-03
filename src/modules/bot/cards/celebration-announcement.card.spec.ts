@@ -10,9 +10,13 @@ describe('card publicado no canal', () => {
     publicUrlOf: (file: string) => `https://celebre.exemplo.com/api/uploads/${file}`,
   } as unknown as ImageStorage;
 
-  const occurrence = (message: Partial<MessageSource>): Occurrence =>
+  const occurrence = (
+    message: Partial<MessageSource>,
+    customText: string | null = null,
+  ): Occurrence =>
     ({
       organizationId: 'org-1',
+      customText,
       emoji: '🏖️',
       title: 'COWé na areia',
       message: {
@@ -31,10 +35,17 @@ describe('card publicado no canal', () => {
       },
     }) as unknown as Occurrence;
 
-  async function render(message: Partial<MessageSource>, aiText: string | null = null) {
-    const writer: GreetingWriter = { write: () => Promise.resolve(aiText) };
+  const write = jest.fn<Promise<string | null>, unknown[]>();
+
+  async function render(
+    message: Partial<MessageSource>,
+    aiText: string | null = null,
+    customText: string | null = null,
+  ) {
+    write.mockReset().mockResolvedValue(aiText);
+    const writer = { write } as unknown as GreetingWriter;
     const activity = await new CelebrationAnnouncementCard(writer, images).create(
-      occurrence(message),
+      occurrence(message, customText),
     );
     const content = activity.attachments![0].content as {
       body: { type: string; text?: string; url?: string }[];
@@ -107,5 +118,25 @@ describe('card publicado no canal', () => {
 
     expect(card.images).toEqual([]);
     expect(card.entities).toEqual([]);
+  });
+
+  it('mensagem editada na Agenda: sai exatamente ela, com as @menções, sem chamar a IA', async () => {
+    const card = await render(
+      {
+        baseText: 'Parabéns, {Nome}!',
+        useAi: true,
+        values: { Nome: 'Victor Almeida' },
+        person: { name: 'Victor Almeida', aadObjectId: 'aad-victor' },
+        mentions: [diego],
+      },
+      'texto da IA que não deve sair',
+      'Parabéns, {pessoa}! O bolo é do {marcado1}.',
+    );
+
+    expect(write).not.toHaveBeenCalled();
+    expect(card.texts[1]).toBe(
+      'Parabéns, **<at>Victor Almeida</at>**! O bolo é do **<at>Diego Manarelli</at>**.',
+    );
+    expect(card.entities).toHaveLength(2);
   });
 });

@@ -63,6 +63,7 @@ model Organization {
   aiProviderKeys          AiProviderKey[]
   directorySyncExclusions DirectorySyncExclusion[]
   employeeBackups         EmployeeBackup[]
+  occurrenceMessages      OccurrenceMessage[]
 
   @@map("organization")
 }
@@ -256,6 +257,21 @@ model Post {
   @@unique([subjectKey, channelId, occursOn], name: "oncePerDay")
   @@index([organizationId, occursOn])
   @@map("post")
+}
+
+/// Mensagem editada à mão para UMA ocorrência (uma pessoa, um dia), na Agenda. Quando existe,
+/// é publicada exatamente assim: a IA não reescreve. Mesma chave da tabela post
+/// (subjectKey + dia). O texto guarda {pessoa}/{primeiro_nome}/{marcado1}: o card põe as @menções.
+model OccurrenceMessage {
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subjectKey     String       @map("subject_key") @db.VarChar(100)
+  occursOn       DateTime     @map("occurs_on") @db.Date
+  text           String       @db.VarChar(4000)
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([organizationId, subjectKey, occursOn])
+  @@map("occurrence_message")
 }
 
 /// Configuração da IA que escreve os parabéns, editada no painel. Uma linha por organização.

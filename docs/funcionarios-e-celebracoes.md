@@ -109,6 +109,16 @@ Calendário de 5 semanas com tudo o que será (ou já foi) publicado. Clicar num
 canal, a mensagem como sai no Teams, se a IA escreve na hora e o **prompt enviado à IA** (com o
 nome trocado por `{pessoa}`). Dá para copiar a mensagem e o prompt.
 
+Itens escritos pela IA mostram um **exemplo gerado na hora** (chamada paga, até 10 por minuto),
+com o texto-base recolhido como reserva.
+
+**Mensagem só deste dia:** "Editar esta mensagem" troca o texto de UM item (ex.: o aniversário
+do Victor em 08/12) sem mexer na celebração. Ela sai exatamente como foi salva, sem a IA
+reescrever, e não vale para os outros anos nem para as outras pessoas. Os nomes digitados com
+`@` (a pessoa celebrada e as marcadas na celebração) continuam virando @menção no Teams.
+"Voltar ao automático" apaga a edição. Fica na tabela `occurrence_message`; dias que já
+passaram ou já publicados não podem ser editados.
+
 ## Horários
 
 O agendador roda a cada 5 minutos por padrão (`CELEBRE_ANNOUNCEMENT_CRON`; na VM, a cada minuto)

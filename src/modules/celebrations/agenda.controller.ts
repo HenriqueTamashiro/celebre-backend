@@ -2,10 +2,12 @@ import {
   Body,
   Controller,
   DefaultValuePipe,
+  Delete,
   Get,
   HttpCode,
   ParseIntPipe,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -29,8 +31,13 @@ import {
 import { AiSettingsService } from '../greetings/ai-settings.service';
 import { greetingPromptPreview } from '../greetings/ai-greeting-writer.service';
 import { CelebrationAgenda, postedKeyOf } from './celebration-agenda.service';
-import { greetingRequestOf, previewText } from './domain/message';
-import { AgendaAiPreviewDto } from './dto/agenda-ai-preview.dto';
+import {
+  customTextForDisplay,
+  customTextToMarkers,
+  greetingRequestOf,
+  previewText,
+} from './domain/message';
+import { AgendaAiPreviewDto, AgendaMessageDto } from './dto/agenda-ai-preview.dto';
 import { MessagePreviewService } from './message-preview.service';
 import type { Occurrence } from './domain/occurrence';
 
@@ -61,8 +68,16 @@ export interface AgendaItem {
   message: string;
   /** O que a IA recebe. null: a mensagem é o texto-base. */
   aiPrompt: string | null;
-  /** "ai": a IA escreve na hora de publicar; "text": publica o texto-base. */
-  writtenBy: 'ai' | 'text';
+  /**
+   * Mensagem editada à mão só para este dia, com os nomes (ex.: "Parabéns, @Victor Almeida!").
+   * null: sai a mensagem automática (IA ou texto-base).
+   */
+  customMessage: string | null;
+  /**
+   * "custom": publica a mensagem editada para este dia; "ai": a IA escreve na hora de
+   * publicar; "text": publica o texto-base.
+   */
+  writtenBy: 'custom' | 'ai' | 'text';
   /** Quando saiu no Teams (ISO). null: ainda não publicada. */
   postedAt: string | null;
 }
@@ -71,6 +86,8 @@ export interface AgendaItem {
  * GET /agenda?from=2026-11-08&to=2026-12-12   → tudo o que será (ou foi) publicado no período
  * GET /agenda/upcoming?days=30                → de hoje até daqui a N dias (painel inicial)
  * POST /agenda/ai-preview { date, key }       → um exemplo da IA para aquele item
+ * PUT /agenda/message { date, key, text }     → mensagem própria daquele item, só naquele dia
+ * DELETE /agenda/message?date=…&key=…         → volta à mensagem automática
  */
 @Controller('agenda')
 @AdminOnly()
@@ -95,12 +112,74 @@ export class AgendaController {
     @CurrentOrganizationId() organizationId: string,
     @Body() dto: AgendaAiPreviewDto,
   ) {
-    const date = parseIsoDate(dto.date);
+    const occurrence = await this.findOccurrence(organizationId, dto.date, dto.key);
+    return this.preview.occurrence(organizationId, occurrence.message);
+  }
+
+  /**
+   * Edita a mensagem de UM item (ex.: o aniversário do Victor em 08/12) sem mexer na
+   * celebração. Ela sai exatamente assim, sem a IA. Os nomes voltam a ser marcadores
+   * ({pessoa}, {marcado1}) para o card fazer as @menções.
+   */
+  @Put('message')
+  async saveMessage(
+    @CurrentOrganizationId() organizationId: string,
+    @Body() dto: AgendaMessageDto,
+  ): Promise<AgendaItem> {
+    const occurrence = await this.findEditable(organizationId, dto.date, dto.key);
+    const text = customTextToMarkers(dto.text, occurrence.message);
+    if (!text) throw new InvalidInputError('Escreva a mensagem.');
+    await this.agenda.saveCustomText(occurrence, text);
+    return this.itemOf(organizationId, occurrence.date, occurrence.key);
+  }
+
+  @Delete('message')
+  async removeMessage(
+    @CurrentOrganizationId() organizationId: string,
+    @Query('date') date: string | undefined,
+    @Query('key') key: string | undefined,
+  ): Promise<AgendaItem> {
+    const occurrence = await this.findEditable(organizationId, date ?? '', key ?? '');
+    await this.agenda.removeCustomText(occurrence);
+    return this.itemOf(organizationId, occurrence.date, occurrence.key);
+  }
+
+  /** A ocorrência é remontada no servidor: date + key só dizem QUAL é. */
+  private async findOccurrence(organizationId: string, dateText: string, key: string) {
+    const date = parseIsoDate(dateText);
     if (!date) throw new InvalidInputError('Informe "date" no formato AAAA-MM-DD.');
     const occurrences = await this.agenda.occurrences(organizationId, date, date);
-    const occurrence = occurrences.find((item) => item.key === dto.key);
+    const occurrence = occurrences.find((item) => item.key === key);
     if (!occurrence) throw new NotFoundError('Item da agenda não encontrado.');
-    return this.preview.occurrence(organizationId, occurrence.message);
+    return occurrence;
+  }
+
+  /** Só dá para editar o que ainda vai sair: nem dias passados, nem o que já foi publicado. */
+  private async findEditable(organizationId: string, dateText: string, key: string) {
+    const occurrence = await this.findOccurrence(organizationId, dateText, key);
+    if (daysBetween(this.calendar.today(), occurrence.date) < 0) {
+      throw new InvalidInputError('Este dia já passou.');
+    }
+    const posted = await this.agenda.postedBetween(
+      organizationId,
+      occurrence.date,
+      occurrence.date,
+    );
+    if (posted.has(postedKeyOf(occurrence))) {
+      throw new InvalidInputError('Esta mensagem já foi publicada.');
+    }
+    return occurrence;
+  }
+
+  private async itemOf(
+    organizationId: string,
+    date: PlainDate,
+    key: string,
+  ): Promise<AgendaItem> {
+    const items = await this.items(organizationId, date, date);
+    const item = items.find((candidate) => candidate.key === key);
+    if (!item) throw new NotFoundError('Item da agenda não encontrado.');
+    return item;
   }
 
   @Get()
@@ -185,7 +264,14 @@ function toAgendaItem(
     years: occurrence.years,
     message: previewText(occurrence.message.baseText, occurrence.message),
     aiPrompt: request ? greetingPromptPreview(request).prompt : null,
-    writtenBy: request && context.aiActive ? 'ai' : 'text',
+    customMessage: occurrence.customText
+      ? customTextForDisplay(occurrence.customText, occurrence.message)
+      : null,
+    writtenBy: occurrence.customText
+      ? 'custom'
+      : request && context.aiActive
+        ? 'ai'
+        : 'text',
     postedAt: context.postedAt?.toISOString() ?? null,
   };
 }

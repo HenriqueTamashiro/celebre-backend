@@ -29,7 +29,7 @@ import {
  * O card publicado no canal. Implementa AnnouncementMessageFactory, a interface que o
  * agendador conhece.
  *
- * A mensagem vem da IA quando a celebração usa IA (e a IA da empresa está ligada); senão,
+ * Se o admin editou a mensagem daquele dia na Agenda, é ela que sai. Senão, a mensagem vem da IA quando a celebração usa IA (e a IA da empresa está ligada); senão,
  * ou se a IA falhar, vem do texto-base. As @menções são sempre colocadas aqui, pelo código.
  *
  * Exemplo (Beatriz, celebração "Aniversário", texto-base "🎂 Hoje é aniversário de {Nome}!"):
@@ -48,12 +48,13 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
 
   async create(occurrence: Occurrence): Promise<Partial<Activity>> {
     const source = occurrence.message;
-    const request = greetingRequestOf(source);
+    // Mensagem editada à mão na Agenda para este dia: sai exatamente assim (sem IA).
+    const request = occurrence.customText ? null : greetingRequestOf(source);
     const fromAi = request
       ? await this.writer.write(occurrence.organizationId, request)
       : null;
     const withPerson = placePerson(
-      fromAi ?? withPersonMarkers(source.baseText, source),
+      occurrence.customText ?? fromAi ?? withPersonMarkers(source.baseText, source),
       source,
     );
 

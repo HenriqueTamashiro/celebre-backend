@@ -47,6 +47,7 @@ describe('DailyCelebrationAnnouncer', () => {
       template,
       employee,
       notice: null,
+      customText: null,
       message: {
         baseText: 'Oi {Nome}',
         useAi: false,

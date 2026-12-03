@@ -9,6 +9,8 @@ import {
 } from '../../greetings/greeting-writer';
 import {
   MENTION_MARKER,
+  markersToNames,
+  mentionMarker,
   withMentionMarkers,
   withMentionNames,
   type Mention,
@@ -109,4 +111,55 @@ export function greetingRequestOf(source: MessageSource): GreetingRequest | null
 /** Texto com os nomes de verdade (prévia do painel; o card do Teams usa a @menção). */
 export function previewText(text: string, source: MessageSource): string {
   return fillPlaceholders(withMentionNames(text), source.values);
+}
+
+/** Tamanho máximo da mensagem editada à mão para um dia (Agenda). */
+export const MAX_CUSTOM_TEXT_LENGTH = 2000;
+
+/**
+ * Texto guardado (com marcadores) → como o painel mostra e o admin edita.
+ *   "Parabéns, {pessoa}! {marcado1} preparou o bolo."
+ *   → "Parabéns, @Victor Almeida! @Diego Manarelli preparou o bolo."
+ */
+export function customTextForDisplay(text: string, source: MessageSource): string {
+  const person = source.person;
+  const withPerson = person
+    ? text
+        .replaceAll(PERSON_PLACEHOLDER, `@${person.name}`)
+        .replaceAll(FIRST_NAME_PLACEHOLDER, person.name.split(/\s+/)[0])
+    : text;
+  return markersToNames(withPerson, source.mentions);
+}
+
+/**
+ * O que o admin digitou → como é guardado. Os nomes da pessoa celebrada e das marcadas
+ * (com ou sem "@") voltam a ser marcadores, para o card fazer a @menção de verdade.
+ * "<at>" digitado à mão sai: só o código cria menções (o Teams recusa menção sem dono).
+ *
+ *   "Parabéns, @Victor Almeida!" → "Parabéns, {pessoa}!"
+ */
+export function customTextToMarkers(text: string, source: MessageSource): string {
+  const names: Array<{ name: string; marker: string }> = [
+    ...(source.person ? [{ name: source.person.name, marker: PERSON_PLACEHOLDER }] : []),
+    ...source.mentions.map((mention, index) => ({
+      name: mention.name,
+      marker: mentionMarker(index),
+    })),
+  ]
+    .filter((item) => item.name.trim().length > 0)
+    // O nome mais longo primeiro: "Ana Maria Souza" não pode virar "{x} Souza" por causa de "Ana Maria".
+    .sort((a, b) => b.name.length - a.name.length);
+
+  let result = text
+    .replace(/<\/?at\b[^>]*>/gi, '')
+    .replace(/\r\n/g, '\n')
+    .trim();
+  for (const { name, marker } of names) {
+    result = result.replace(new RegExp(`@?${escapeRegExp(name)}`, 'g'), marker);
+  }
+  return result;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

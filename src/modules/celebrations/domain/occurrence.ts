@@ -29,6 +29,11 @@ export interface Occurrence {
   employee: Employee | null;
   notice: Notice | null;
   message: MessageSource;
+  /**
+   * Mensagem editada à mão para este dia (tabela occurrence_message), com {pessoa} e
+   * {marcado1}. null: a mensagem sai da IA ou do texto-base, como sempre.
+   */
+  customText: string | null;
 }
 
 export function templateKey(templateId: string, employeeId: string): string {
