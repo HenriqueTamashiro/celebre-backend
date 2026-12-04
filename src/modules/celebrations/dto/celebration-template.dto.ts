@@ -192,6 +192,16 @@ export class NoticeDto extends MessageStyleDto {
   aiText?: string | null;
 }
 
+/** Corpo de PUT /notices/:id/ai-text. null ou vazio: limpa (a IA escreve na hora). */
+export class NoticeAiTextDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_CUSTOM_TEXT_LENGTH, {
+    message: `A mensagem pode ter no máximo ${MAX_CUSTOM_TEXT_LENGTH} caracteres.`,
+  })
+  aiText?: string | null;
+}
+
 /**
  * Corpo de POST /celebrations/ai-preview e /notices/ai-preview: o formulário como está
  * (mesmo sem salvar) e os valores de exemplo de uma pessoa.

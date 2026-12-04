@@ -8,7 +8,14 @@ import type { Occurrence } from '../celebrations/domain/occurrence';
  * bot/cards. Trocar o visual do card não exige mexer no agendador (Inversão de Dependência).
  */
 export interface AnnouncementMessageFactory {
-  create(occurrence: Occurrence): Promise<Partial<Activity>>;
+  create(occurrence: Occurrence): Promise<AnnouncementMessage>;
+}
+
+/** O que é enviado ao Teams e o mesmo texto legível, guardado no post para a Agenda. */
+export interface AnnouncementMessage {
+  activity: Partial<Activity>;
+  /** Ex.: "Parabéns, @Beatriz Monteiro! 🎂" */
+  text: string;
 }
 
 export const ANNOUNCEMENT_MESSAGE_FACTORY = Symbol('ANNOUNCEMENT_MESSAGE_FACTORY');

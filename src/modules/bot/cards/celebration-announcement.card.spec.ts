@@ -47,9 +47,10 @@ describe('card publicado no canal', () => {
   ) {
     write.mockReset().mockResolvedValue(aiText);
     const writer = { write } as unknown as GreetingWriter;
-    const activity = await new CelebrationAnnouncementCard(writer, images).create(
-      occurrence(message, customText, fixedText),
-    );
+    const { activity, text } = await new CelebrationAnnouncementCard(
+      writer,
+      images,
+    ).create(occurrence(message, customText, fixedText));
     const content = activity.attachments![0].content as {
       body: { type: string; text?: string; url?: string }[];
       msteams?: { entities?: { text: string; mentioned: { id: string } }[] };
@@ -62,6 +63,7 @@ describe('card publicado no canal', () => {
         .filter((item) => item.type === 'Image')
         .map((item) => item.url),
       entities: content.msteams?.entities ?? [],
+      text,
     };
   }
 
@@ -140,6 +142,8 @@ describe('card publicado no canal', () => {
     expect(card.texts[1]).toBe(
       'Parabéns, **<at>Victor Almeida</at>**! O bolo é do **<at>Diego Manarelli</at>**.',
     );
+    // O texto guardado no post (o que a Agenda mostra depois de publicado).
+    expect(card.text).toBe('Parabéns, @Victor Almeida! O bolo é do @Diego Manarelli.');
     expect(card.entities).toHaveLength(2);
   });
 

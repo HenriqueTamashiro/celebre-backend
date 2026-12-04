@@ -6,6 +6,7 @@ import { normalizeTones } from '../greetings/ai-settings.service';
 import { ImageStorage } from '../uploads/image-storage.service';
 import { requireOwnChannel, resolveMentions } from './celebration-templates.service';
 import { CelebrationDate } from './domain/celebration-date';
+import { mentionsOf } from './domain/mentions';
 import { customTextToMarkers } from './domain/message';
 import type { NoticeDto } from './dto/celebration-template.dto';
 
@@ -43,6 +44,18 @@ export class NoticesService {
     await this.get(organizationId, id);
     const data = await this.validated(organizationId, dto);
     return this.prisma.notice.update({ where: { id }, data });
+  }
+
+  /** Só a mensagem da IA fixada; os nomes marcados voltam a ser {marcado1}… */
+  async updateAiText(
+    organizationId: string,
+    id: string,
+    text: string | null,
+  ): Promise<Notice> {
+    const notice = await this.get(organizationId, id);
+    const mentions = mentionsOf(notice.mentions);
+    const aiText = customTextToMarkers(text ?? '', { person: null, mentions }) || null;
+    return this.prisma.notice.update({ where: { id }, data: { aiText } });
   }
 
   async delete(organizationId: string, id: string): Promise<void> {

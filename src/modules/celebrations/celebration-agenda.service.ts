@@ -170,22 +170,28 @@ export class CelebrationAgenda {
     organizationId: string,
     from: PlainDate,
     to: PlainDate,
-  ): Promise<Map<string, Date>> {
+  ): Promise<Map<string, PostedInfo>> {
     const posts = await this.prisma.post.findMany({
       where: {
         organizationId,
         occursOn: { gte: toUtcMidnight(from), lte: toUtcMidnight(to) },
       },
       orderBy: { sentAt: 'asc' },
-      select: { subjectKey: true, occursOn: true, sentAt: true },
+      select: { subjectKey: true, occursOn: true, sentAt: true, text: true },
     });
-    const first = new Map<string, Date>();
+    const first = new Map<string, PostedInfo>();
     for (const post of posts) {
       const key = postedKey(post.subjectKey, post.occursOn.toISOString().slice(0, 10));
-      if (!first.has(key)) first.set(key, post.sentAt);
+      if (!first.has(key)) first.set(key, { sentAt: post.sentAt, text: post.text });
     }
     return first;
   }
+}
+
+/** Quando saiu e o que saiu (null: publicado antes de o texto ser guardado). */
+export interface PostedInfo {
+  sentAt: Date;
+  text: string | null;
 }
 
 export function postedKey(subjectKey: string, isoDate: string): string {

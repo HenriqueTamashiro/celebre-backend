@@ -17,6 +17,7 @@ import { CelebrationTemplatesService } from './celebration-templates.service';
 import {
   AiPreviewDto,
   CelebrationTemplateDto,
+  NoticeAiTextDto,
   NoticeDto,
 } from './dto/celebration-template.dto';
 import { MessagePreviewService } from './message-preview.service';
@@ -139,6 +140,19 @@ export class NoticesController {
     @Body() dto: NoticeDto,
   ) {
     return this.notices.update(organizationId, id, dto);
+  }
+
+  /**
+   * Fixa (ou limpa) só a mensagem da IA do anúncio, na hora em que ela é gerada no painel,
+   * sem depender do botão Salvar. Ex.: { "aiText": "Hoje é o lançamento! @Victor Costa…" }
+   */
+  @Put(':id/ai-text')
+  updateAiText(
+    @CurrentOrganizationId() organizationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: NoticeAiTextDto,
+  ) {
+    return this.notices.updateAiText(organizationId, id, dto.aiText ?? null);
   }
 
   @Delete(':id')

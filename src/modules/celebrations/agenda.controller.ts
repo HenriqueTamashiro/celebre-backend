@@ -30,7 +30,11 @@ import {
 } from '../channels/announcement-channels.service';
 import { AiSettingsService } from '../greetings/ai-settings.service';
 import { greetingPromptPreview } from '../greetings/ai-greeting-writer.service';
-import { CelebrationAgenda, postedKeyOf } from './celebration-agenda.service';
+import {
+  CelebrationAgenda,
+  postedKeyOf,
+  type PostedInfo,
+} from './celebration-agenda.service';
 import {
   customTextForDisplay,
   customTextToMarkers,
@@ -82,6 +86,8 @@ export interface AgendaItem {
   writtenBy: 'custom' | 'fixed' | 'ai' | 'text';
   /** Quando saiu no Teams (ISO). null: ainda não publicada. */
   postedAt: string | null;
+  /** O texto que saiu no Teams. null: ainda não saiu (ou saiu antes de ser guardado). */
+  postedMessage: string | null;
 }
 
 /**
@@ -231,7 +237,7 @@ export class AgendaController {
         today,
         channels,
         aiActive,
-        postedAt: posted.get(postedKeyOf(occurrence)) ?? null,
+        posted: posted.get(postedKeyOf(occurrence)) ?? null,
       }),
     );
   }
@@ -243,7 +249,7 @@ function toAgendaItem(
     today: PlainDate;
     channels: AnnouncementChannel[];
     aiActive: boolean;
-    postedAt: Date | null;
+    posted: PostedInfo | null;
   },
 ): AgendaItem {
   const channel = context.channels.find((item) => item.id === occurrence.channelId);
@@ -279,6 +285,7 @@ function toAgendaItem(
         : request && context.aiActive
           ? 'ai'
           : 'text',
-    postedAt: context.postedAt?.toISOString() ?? null,
+    postedAt: context.posted?.sentAt.toISOString() ?? null,
+    postedMessage: context.posted?.text ?? null,
   };
 }

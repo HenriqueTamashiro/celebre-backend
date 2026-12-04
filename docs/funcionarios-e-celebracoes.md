@@ -85,7 +85,8 @@ Datas que não dependem de funcionário: **todo ano** (dia/mês, com ano opciona
 Marcadores: `{Título}`, `{Anos}`, `{Data}`.
 
 **Mensagem da IA fixada:** nos anúncios a IA não escreve sozinha. "✨ Gerar mensagem com IA"
-(ou "↻ Gerar outro") cria o texto, que fica salvo no anúncio (`notice.ai_text`) e é publicado
+(ou "↻ Gerar outro") cria o texto, que é salvo na hora no anúncio (`notice.ai_text`, via
+`PUT /notices/:id/ai-text`, sem depender do botão Salvar) e é publicado
 exatamente assim, sem chamar a IA de novo. Dá para editar o texto à mão ou limpar (sem texto
 fixado, a IA escreve na hora). Num anúncio anual que conta `{Anos}`, o texto fixado só vale
 enquanto traz os anos certos; no ano seguinte, a IA escreve um novo na hora.
@@ -122,7 +123,8 @@ com o texto-base recolhido como reserva.
 do Victor em 08/12) sem mexer na celebração. Ela sai exatamente como foi salva, sem a IA
 reescrever, e não vale para os outros anos nem para as outras pessoas. Os nomes digitados com
 `@` (a pessoa celebrada e as marcadas na celebração) continuam virando @menção no Teams.
-"Voltar ao automático" apaga a edição. Fica na tabela `occurrence_message`; dias que já
+"Voltar ao automático" apaga a edição. Itens já publicados mostram o texto que saiu de verdade
+(guardado em `post.text`). Fica na tabela `occurrence_message`; dias que já
 passaram ou já publicados não podem ser editados.
 
 ## Horários

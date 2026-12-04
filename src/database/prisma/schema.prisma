@@ -256,6 +256,9 @@ model Post {
   channel        AnnouncementChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
   occursOn       DateTime             @map("occurs_on") @db.Date
   sentAt         DateTime             @default(now()) @map("sent_at") @db.Timestamptz(3)
+  /// O texto que saiu no Teams, com os nomes ("Parabéns, @Beatriz Monteiro!"). A Agenda
+  /// mostra este texto nos itens já publicados. null: publicado antes de existir a coluna.
+  text           String?              @db.VarChar(4000)
 
   @@unique([subjectKey, channelId, occursOn], name: "oncePerDay")
   @@index([organizationId, occursOn])

@@ -1,7 +1,6 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
-import type { Activity } from 'botbuilder';
 import type { AnnouncementChannel } from '@prisma/client';
 import { CronJob } from 'cron';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -20,6 +19,7 @@ import {
 } from '../teams/conversation-messenger';
 import {
   ANNOUNCEMENT_MESSAGE_FACTORY,
+  type AnnouncementMessage,
   type AnnouncementMessageFactory,
 } from './announcement-message-factory';
 
@@ -159,7 +159,7 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
         ? channels.filter((channel) => channel.id === occurrence.channelId)
         : channels;
       // A mensagem é montada uma vez só (a IA não escreve um texto diferente por canal).
-      let message: Promise<Partial<Activity>> | undefined;
+      let message: Promise<AnnouncementMessage> | undefined;
       const messageOnce = () => (message ??= this.messageFactory.create(occurrence));
       for (const channel of targets) {
         summary[await this.announce(occurrence, channel, today, messageOnce)]++;
@@ -172,7 +172,7 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
     occurrence: Occurrence,
     channel: AnnouncementChannel,
     today: PlainDate,
-    message: () => Promise<Partial<Activity>>,
+    message: () => Promise<AnnouncementMessage>,
   ): Promise<Outcome> {
     const key = {
       subjectKey: occurrence.key,
@@ -185,10 +185,12 @@ export class DailyCelebrationAnnouncer implements OnModuleInit {
     if (alreadyPosted) return 'skipped';
 
     try {
-      await this.messenger.send(conversationReferenceOf(channel), await message());
+      const { activity, text } = await message();
+      await this.messenger.send(conversationReferenceOf(channel), activity);
       await this.prisma.post.create({
         data: {
           ...key,
+          text: text.slice(0, 4000),
           organizationId: occurrence.organizationId,
           templateId: occurrence.template?.id ?? null,
           employeeId: occurrence.employee?.id ?? null,

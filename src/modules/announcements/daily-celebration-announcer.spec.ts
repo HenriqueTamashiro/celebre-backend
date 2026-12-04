@@ -64,7 +64,8 @@ describe('DailyCelebrationAnnouncer', () => {
       },
     };
   };
-  const card = { text: 'Parabéns!' };
+  const activity = { text: 'Parabéns!' };
+  const card = { activity, text: 'Parabéns!' };
 
   let now: string;
   let findUnique: jest.Mock;
@@ -112,6 +113,7 @@ describe('DailyCelebrationAnnouncer', () => {
       subjectKey: birthday('09:00').key,
       channelId: geral.id,
       employeeId: anEmployee().id,
+      text: 'Parabéns!',
     });
     expect(summary).toMatchObject({ celebrations: 1, sent: 2 });
   });
@@ -122,7 +124,7 @@ describe('DailyCelebrationAnnouncer', () => {
     await announcer.announceToday(ORG_SOLO);
 
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith(rh.conversationReference, card);
+    expect(send).toHaveBeenCalledWith(rh.conversationReference, activity);
   });
 
   it('espera o horário da celebração; "anunciar hoje" (force) não espera', async () => {

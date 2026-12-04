@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { CardFactory, type Activity } from 'botbuilder';
-import type { AnnouncementMessageFactory } from '../../announcements/announcement-message-factory';
+import { CardFactory } from 'botbuilder';
+import type {
+  AnnouncementMessage,
+  AnnouncementMessageFactory,
+} from '../../announcements/announcement-message-factory';
 import { mentionMarker, type Mention } from '../../celebrations/domain/mentions';
 import {
   greetingRequestOf,
@@ -46,7 +49,7 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
     private readonly images: ImageStorage,
   ) {}
 
-  async create(occurrence: Occurrence): Promise<Partial<Activity>> {
+  async create(occurrence: Occurrence): Promise<AnnouncementMessage> {
     const source = occurrence.message;
     // Mensagem editada na Agenda para este dia, ou a da IA fixada no anúncio: sai
     // exatamente assim, sem chamar a IA de novo.
@@ -95,8 +98,16 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
         entities: people.map((who) => mentionEntity(who.name, who.aadObjectId)),
       };
     }
-    return { attachments: [CardFactory.adaptiveCard(content)] };
+    return {
+      activity: { attachments: [CardFactory.adaptiveCard(content)] },
+      text: readableText(message),
+    };
   }
+}
+
+/** "**<at>Beatriz Monteiro</at>**" → "@Beatriz Monteiro": como a Agenda mostra o que saiu. */
+function readableText(message: string): string {
+  return message.replace(/<at>([^<]*)<\/at>/g, '@$1').replace(/\*\*/g, '');
 }
 
 /**
