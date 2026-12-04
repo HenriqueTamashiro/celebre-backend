@@ -46,16 +46,27 @@ export class NoticesService {
     return this.prisma.notice.update({ where: { id }, data });
   }
 
-  /** Só a mensagem da IA fixada; os nomes marcados voltam a ser {marcado1}… */
+  /**
+   * Só a mensagem da IA fixada; os nomes marcados voltam a ser {marcado1}…
+   * `requested`: pessoas marcadas no painel (ex.: com "@ Marcar pessoa" na própria mensagem).
+   * Somam-se às já marcadas; fica quem aparece no texto-base ou nesta mensagem.
+   */
   async updateAiText(
     organizationId: string,
     id: string,
     text: string | null,
+    requested: { aadObjectId: string }[] = [],
   ): Promise<Notice> {
     const notice = await this.get(organizationId, id);
-    const mentions = mentionsOf(notice.mentions);
+    const mentions = await resolveMentions(
+      this.prisma,
+      organizationId,
+      notice.baseText,
+      [...mentionsOf(notice.mentions), ...requested],
+      text ?? '',
+    );
     const aiText = customTextToMarkers(text ?? '', { person: null, mentions }) || null;
-    return this.prisma.notice.update({ where: { id }, data: { aiText } });
+    return this.prisma.notice.update({ where: { id }, data: { aiText, mentions } });
   }
 
   async delete(organizationId: string, id: string): Promise<void> {
@@ -73,11 +84,13 @@ export class NoticesService {
     // CelebrationDate.of valida (31/04, 29/02 de ano não bissexto…) e lança InvalidInputError.
     const date = CelebrationDate.of(dto.day, dto.month, year);
 
+    // Vale quem está marcado no texto-base ou na mensagem fixada ("@Victor Costa").
     const mentions = await resolveMentions(
       this.prisma,
       organizationId,
       dto.baseText,
       dto.mentions,
+      dto.useAi ? (dto.aiText ?? '') : '',
     );
     // A mensagem fixada volta aos marcadores ("@Diego Manarelli" → "{marcado1}"): o card
     // põe a @menção na hora de publicar. Sem IA, não há mensagem fixada.

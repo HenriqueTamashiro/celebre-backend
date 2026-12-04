@@ -156,7 +156,9 @@ export function customTextToMarkers(
     // O nome mais longo primeiro: "Ana Maria Souza" não pode virar "{x} Souza" por causa de "Ana Maria".
     .sort((a, b) => b.name.length - a.name.length);
 
+  // "{@Diego Manarelli}" (o formato do texto-base) também vale: vira "@Diego Manarelli".
   let result = text
+    .replace(/\{@([^{}\n]{1,150})\}/g, (_, name: string) => `@${name.trim()}`)
     .replace(/<\/?at\b[^>]*>/gi, '')
     .replace(/\r\n/g, '\n')
     .trim();

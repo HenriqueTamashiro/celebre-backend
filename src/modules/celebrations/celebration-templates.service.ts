@@ -172,6 +172,8 @@ export async function resolveMentions(
   organizationId: string,
   baseText: string,
   requested: { aadObjectId: string }[] | undefined,
+  /** Outro texto onde a pessoa pode aparecer como "@Nome" (a mensagem fixada do anúncio). */
+  alsoIn = '',
 ): Promise<Mention[]> {
   if (!requested?.length) return [];
   const ids = [...new Set(requested.map((mention) => mention.aadObjectId))];
@@ -187,6 +189,8 @@ export async function resolveMentions(
   const names = mentionedNames(baseText);
   return ids
     .map((id) => employees.find((employee) => employee.aadObjectId === id)!)
-    .filter((employee) => names.includes(employee.name))
+    .filter(
+      (employee) => names.includes(employee.name) || alsoIn.includes(`@${employee.name}`),
+    )
     .map((employee) => ({ aadObjectId: employee.aadObjectId!, name: employee.name }));
 }

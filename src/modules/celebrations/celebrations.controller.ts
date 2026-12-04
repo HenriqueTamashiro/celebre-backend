@@ -152,7 +152,12 @@ export class NoticesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: NoticeAiTextDto,
   ) {
-    return this.notices.updateAiText(organizationId, id, dto.aiText ?? null);
+    return this.notices.updateAiText(
+      organizationId,
+      id,
+      dto.aiText ?? null,
+      dto.mentions,
+    );
   }
 
   @Delete(':id')

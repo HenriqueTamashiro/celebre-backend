@@ -200,6 +200,14 @@ export class NoticeAiTextDto {
     message: `A mensagem pode ter no máximo ${MAX_CUSTOM_TEXT_LENGTH} caracteres.`,
   })
   aiText?: string | null;
+
+  /** Pessoas marcadas no painel ("@ Marcar pessoa"). Só o aadObjectId vale. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_MENTIONS, { message: `No máximo ${MAX_MENTIONS} pessoas marcadas.` })
+  @ValidateNested({ each: true })
+  @Type(() => MentionDto)
+  mentions?: MentionDto[];
 }
 
 /**

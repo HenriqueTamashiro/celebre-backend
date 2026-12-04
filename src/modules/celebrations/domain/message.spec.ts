@@ -98,6 +98,12 @@ describe('mensagem editada para um dia (Agenda)', () => {
     ).toBe('Parabéns, {pessoa}! A {marcado1} e {marcado2} trouxeram bolo.');
   });
 
+  it('aceita {@Nome} (formato do texto-base) na mensagem editada', () => {
+    expect(customTextToMarkers('Valeu, {@Diego Manarelli}!', source)).toBe(
+      'Valeu, {marcado2}!',
+    );
+  });
+
   it('tira <at> digitado à mão: só o código cria menções', () => {
     expect(customTextToMarkers('Oi <at>Fulano</at>!', source)).toBe('Oi Fulano!');
   });
