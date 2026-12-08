@@ -4,6 +4,7 @@ import type {
   AnnouncementMessage,
   AnnouncementMessageFactory,
 } from '../../announcements/announcement-message-factory';
+import { insideBold } from '../../celebrations/domain/formatting';
 import { mentionMarker, type Mention } from '../../celebrations/domain/mentions';
 import {
   greetingRequestOf,
@@ -105,9 +106,25 @@ export class CelebrationAnnouncementCard implements AnnouncementMessageFactory {
   }
 }
 
-/** "**<at>Beatriz Monteiro</at>**" → "@Beatriz Monteiro": como a Agenda mostra o que saiu. */
+/**
+ * "**<at>Beatriz Monteiro</at>** _chegou_" → "**@Beatriz Monteiro** _chegou_": como a Agenda
+ * mostra o que saiu. A formatação fica, para a Agenda mostrá-la como no Teams.
+ */
 function readableText(message: string): string {
-  return message.replace(/<at>([^<]*)<\/at>/g, '@$1').replace(/\*\*/g, '');
+  return message.replace(/<at>([^<]*)<\/at>/g, '@$1');
+}
+
+/**
+ * Troca cada `marker` pelo nome em negrito: o 1º por `first`, os outros por `rest`.
+ * Dentro de um trecho que o admin já pôs em **negrito**, vai sem "**" (senão o
+ * "**" a mais fecharia o negrito dele no meio).
+ */
+function placeBold(text: string, marker: string, first: string, rest: string): string {
+  let seen = 0;
+  return text.replaceAll(marker, (_match: string, offset: number) => {
+    const name = seen++ === 0 ? first : rest;
+    return insideBold(text, offset) ? name : `**${name}**`;
+  });
 }
 
 /**
@@ -119,10 +136,10 @@ function placePerson(message: string, source: MessageSource): string {
   const person = source.person;
   if (!person) return message;
   const reference = person.aadObjectId ? mentionText(person.name) : person.name;
-  return message
-    .replace(PERSON_PLACEHOLDER, `**${reference}**`)
-    .replaceAll(PERSON_PLACEHOLDER, `**${person.name}**`)
-    .replaceAll(FIRST_NAME_PLACEHOLDER, firstNameOf(person.name));
+  return placeBold(message, PERSON_PLACEHOLDER, reference, person.name).replaceAll(
+    FIRST_NAME_PLACEHOLDER,
+    firstNameOf(person.name),
+  );
 }
 
 /**
@@ -142,9 +159,7 @@ function placeMentions(
     if (!message.includes(marker)) return;
     const notify = mention.aadObjectId !== skip;
     const first = notify ? mentionText(mention.name) : mention.name;
-    message = message
-      .replace(marker, `**${first}**`)
-      .replaceAll(marker, `**${mention.name}**`);
+    message = placeBold(message, marker, first, mention.name);
     if (notify) mentioned.push(mention);
   });
   return { message, mentioned };

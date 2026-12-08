@@ -110,6 +110,28 @@ describe('card publicado no canal', () => {
     );
   });
 
+  it('a formatação do admin sai como está; @menção já em negrito não ganha "**" de novo', async () => {
+    const card = await render(
+      {
+        baseText: 'Parabéns, {Nome}!',
+        values: { Nome: 'Victor Almeida' },
+        person: { name: 'Victor Almeida', aadObjectId: 'aad-victor' },
+        mentions: [diego],
+      },
+      null,
+      '**Parabéns, {pessoa}!** O bolo é do _{marcado1}_.\n- Café às 15h',
+    );
+
+    expect(card.texts.slice(1)).toEqual([
+      '**Parabéns, <at>Victor Almeida</at>!** O bolo é do _**<at>Diego Manarelli</at>**_.',
+      '- Café às 15h',
+    ]);
+    expect(card.text).toBe(
+      '**Parabéns, @Victor Almeida!** O bolo é do _**@Diego Manarelli**_.\n- Café às 15h',
+    );
+    expect(card.entities).toHaveLength(2);
+  });
+
   it('a imagem vai no fim do card, pelo link público', async () => {
     const card = await render({ baseText: 'Sexta!', imageFile: 'org-1/abc.png' });
 
@@ -143,7 +165,9 @@ describe('card publicado no canal', () => {
       'Parabéns, **<at>Victor Almeida</at>**! O bolo é do **<at>Diego Manarelli</at>**.',
     );
     // O texto guardado no post (o que a Agenda mostra depois de publicado).
-    expect(card.text).toBe('Parabéns, @Victor Almeida! O bolo é do @Diego Manarelli.');
+    expect(card.text).toBe(
+      'Parabéns, **@Victor Almeida**! O bolo é do **@Diego Manarelli**.',
+    );
     expect(card.entities).toHaveLength(2);
   });
 

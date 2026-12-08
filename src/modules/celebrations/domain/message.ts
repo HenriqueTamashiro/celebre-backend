@@ -7,6 +7,7 @@ import {
   type GreetingRequest,
   type GreetingStyle,
 } from '../../greetings/greeting-writer';
+import { withoutFormatting } from './formatting';
 import {
   MENTION_MARKER,
   markersToNames,
@@ -88,7 +89,8 @@ export function withPersonMarkers(text: string, source: MessageSource): string {
 /** O pedido à IA; null quando a ocorrência publica o texto-base. */
 export function greetingRequestOf(source: MessageSource): GreetingRequest | null {
   if (!source.useAi) return null;
-  const example = withPersonMarkers(source.baseText, source);
+  // Sem **negrito**/listas: a IA não pode escrever markdown, então nem o vê no exemplo.
+  const example = withoutFormatting(withPersonMarkers(source.baseText, source));
   // Quem foi marcado no texto-base precisa continuar marcado no texto da IA.
   const mentionMarkers = [...new Set(example.match(MENTION_MARKER) ?? [])];
   return {

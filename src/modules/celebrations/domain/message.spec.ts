@@ -55,6 +55,14 @@ describe('mensagem de uma ocorrência', () => {
     expect(JSON.stringify(request)).not.toContain('Beatriz');
   });
 
+  it('a IA recebe o texto-base sem formatação (ela não pode escrever markdown)', () => {
+    const request = greetingRequestOf(
+      source({ baseText: '**Parabéns**, {Nome}! _Bora_:\n- bolo\n1. café' }),
+    );
+
+    expect(request?.example).toBe('Parabéns, {pessoa}! Bora:\nbolo\ncafé');
+  });
+
   it('sem IA na celebração, não há pedido à IA', () => {
     expect(greetingRequestOf(source({ useAi: false }))).toBeNull();
   });
