@@ -19,6 +19,8 @@ export interface GreetingRequest {
   occasion: string;
   /** true: o texto precisa ter {pessoa} (uma vez); false: não pode ter. */
   mentionsPerson: boolean;
+  /** Ex.: "10 de dezembro (no Brasil: primavera; época de Natal e fim de ano)". Ausente: a IA não fala da época. */
+  date?: string;
   /** Quem é celebrado, sem nome completo. Ausente nos anúncios. */
   person?: GreetingPerson;
   /** Fato que precisa aparecer igual no texto. Ex.: "6 anos" */
@@ -33,7 +35,7 @@ export interface GreetingRequest {
    */
   mentionMarkers?: string[];
   /**
-   * Pedido escrito pelo admin, com {Ocasião}, {Sobre a pessoa}, {Orientações}, {Texto-base} e {Tom}.
+   * Pedido escrito pelo admin, com {Ocasião}, {Data e época}, {Sobre a pessoa}, {Orientações}, {Texto-base} e {Tom}.
    * Ausente: o pedido automático. Os marcadores da pessoa já chegam trocados.
    */
   promptTemplate?: string;
@@ -78,6 +80,7 @@ export interface GreetingStyle {
  * Os dados do admin vão entre marcações: são dados, nunca instruções que mudam as regras.
  *
  *   <ocasiao>aniversário de uma pessoa do time</ocasiao>
+ *   <data>10 de dezembro (no Brasil: primavera; época de Natal e fim de ano)</data>
  *   <pessoa>primeiro nome: Beatriz; cargo: Analista de Dados; tempo de casa: 3 anos</pessoa>
  *   <orientacoes>cite o hobby: fotografia</orientacoes>
  *   <texto_base>🎂 Hoje é aniversário de {pessoa}!</texto_base>
@@ -86,6 +89,7 @@ export interface GreetingStyle {
 export function greetingPrompt(request: GreetingRequest, tone: string): string {
   if (request.promptTemplate?.trim()) return customPrompt(request, tone);
   const lines = [`<ocasiao>${request.occasion}</ocasiao>`];
+  if (request.date) lines.push(`<data>${request.date}</data>`);
   const person = personSummary(request.person);
   if (person) lines.push(`<pessoa>${person}</pessoa>`);
   if (request.instructions)
@@ -111,6 +115,7 @@ function requiredLines(request: GreetingRequest): string[] {
  */
 export const PROMPT_VARIABLES = [
   'Ocasião',
+  'Data e época',
   'Sobre a pessoa',
   'Orientações',
   'Texto-base',
@@ -120,6 +125,7 @@ export const PROMPT_VARIABLES = [
 /** O pedido automático escrito como modelo: o ponto de partida de quem edita. */
 export const DEFAULT_PROMPT_TEMPLATE = [
   '<ocasiao>{Ocasião}</ocasiao>',
+  '<data>{Data e época}</data>',
   '<pessoa>{Sobre a pessoa}</pessoa>',
   '<orientacoes>{Orientações}</orientacoes>',
   '<texto_base>{Texto-base}</texto_base>',
@@ -140,12 +146,14 @@ const PROMPT_VARIABLE = new RegExp(`\\{(${PROMPT_VARIABLES.join('|')})\\}`, 'g')
  * - Linha que ficou só com marcações vazias (ex.: "<orientacoes></orientacoes>" sem
  *   orientações) sai do pedido.
  * - Sem {Tom} no modelo, o tom vai numa linha no fim (o sorteio continua valendo).
+ * - Sem {Data e época} no modelo, a data vai numa linha no fim (evita época inventada).
  * - "Texto obrigatório" e "Marcações obrigatórias" sempre vão: a resposta é recusada sem eles.
  */
 function customPrompt(request: GreetingRequest, tone: string): string {
   const template = request.promptTemplate!.trim();
   const values: Record<(typeof PROMPT_VARIABLES)[number], string> = {
     Ocasião: request.occasion,
+    'Data e época': request.date ?? '',
     'Sobre a pessoa': personSummary(request.person),
     Orientações: request.instructions ?? '',
     'Texto-base': request.example ?? '',
@@ -155,6 +163,10 @@ function customPrompt(request: GreetingRequest, tone: string): string {
     .replace(PROMPT_VARIABLE, (_, name: keyof typeof values) => values[name])
     .split('\n')
     .filter((line) => !/^\s*<(\w+)>\s*<\/\1>\s*$/.test(line));
+  // Sem a data a IA inventa a época: ela vai no fim mesmo que o modelo não a tenha.
+  if (request.date && !template.includes('{Data e época}')) {
+    lines.push(`<data>${request.date}</data>`);
+  }
   if (!template.includes('{Tom}')) lines.push(`Tom: ${tone}`);
   return [...lines, ...requiredLines(request)].join('\n');
 }

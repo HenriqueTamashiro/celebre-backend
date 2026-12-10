@@ -87,4 +87,19 @@ describe('pedido à IA', () => {
     );
     expect(prompt).not.toContain('Beatriz');
   });
+
+  it('sem {Data e época} no modelo, a data vai no fim (a IA não inventa a época)', () => {
+    const prompt = greetingPrompt(
+      {
+        ...request,
+        date: '10 de dezembro (no Brasil: primavera)',
+        promptTemplate: 'Escreva algo.',
+      },
+      'caloroso',
+    );
+
+    expect(prompt).toBe(
+      'Escreva algo.\n<data>10 de dezembro (no Brasil: primavera)</data>\nTom: caloroso',
+    );
+  });
 });

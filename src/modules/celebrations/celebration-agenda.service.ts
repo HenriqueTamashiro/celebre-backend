@@ -232,17 +232,21 @@ function ofTemplate(
     notice: null,
     customText: null,
     fixedText: null,
-    message: templateMessage(
-      template,
-      values,
-      {
-        name: employee.name,
-        aadObjectId: employee.aadObjectId,
-        jobTitle: employee.jobTitle,
-        tenure: tenureOf(employee, hit.date),
-      },
-      years,
-    ),
+    message: {
+      ...templateMessage(
+        template,
+        values,
+        {
+          name: employee.name,
+          aadObjectId: employee.aadObjectId,
+          jobTitle: employee.jobTitle,
+          tenure: tenureOf(employee, hit.date),
+        },
+        years,
+      ),
+      // A IA precisa do dia de verdade: sem ele, inventa a época ("festas juninas" em dezembro).
+      date: hit.date,
+    },
   };
 }
 
@@ -363,6 +367,6 @@ function ofNotice(notice: Notice, hit: RuleHit): Occurrence {
     notice,
     customText: null,
     fixedText: fixedTextOf(notice, years),
-    message: noticeMessage(notice, values, years),
+    message: { ...noticeMessage(notice, values, years), date: hit.date },
   };
 }

@@ -42,6 +42,53 @@ export function tenureLabel(hireDate: PlainDate, on: PlainDate): string | null {
   return months === 1 ? '1 mês' : `${months} meses`;
 }
 
+const MONTHS = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+/**
+ * Estação no Brasil (hemisfério sul) e datas da época. Sem isso a IA chuta pela lógica do
+ * hemisfério norte (ex.: "festas juninas e começo de inverno" em dezembro).
+ * As trocas de estação usam os dias aproximados dos equinócios/solstícios (20–22).
+ */
+function seasonInBrazil(date: PlainDate): string {
+  const { month, day } = date;
+  const season =
+    (month === 12 && day >= 21) || month <= 2 || (month === 3 && day < 20)
+      ? 'verão'
+      : month < 6 || (month === 6 && day < 21)
+        ? 'outono'
+        : month < 9 || (month === 9 && day < 22)
+          ? 'inverno'
+          : 'primavera';
+  const extras: Record<number, string> = {
+    1: 'começo de ano e férias de verão',
+    6: 'festas juninas',
+    7: 'férias de julho',
+    12: 'Natal e fim de ano',
+  };
+  return extras[month] ? `${season}; época de ${extras[month]}` : season;
+}
+
+/**
+ * A data como a IA recebe: "10 de dezembro (no Brasil: primavera; época de Natal e fim de ano)".
+ * Vai na linha <data> do pedido.
+ */
+export function dateForAi(date: PlainDate): string {
+  return `${date.day} de ${MONTHS[date.month - 1]} (no Brasil: ${seasonInBrazil(date)})`;
+}
+
 /** "{Nome}", "{Data de Nascimento}"… — o nome entre chaves, sem chaves dentro. */
 const PLACEHOLDER = /\{([^{}\n]{1,60})\}/g;
 
@@ -82,6 +129,8 @@ export interface MessageSource {
   occasion: string;
   /** Fato que precisa aparecer igual no texto da IA. Ex.: "6 anos" */
   requiredText: string | null;
+  /** Dia da publicação. Ausente (prévia do formulário): a IA não fala de data nem de época. */
+  date?: PlainDate | null;
   /** Tamanho e tons da mensagem da IA, escolhidos na celebração (ou no anúncio). */
   style: GreetingStyle;
   /** Pessoas marcadas com {@Nome} no texto-base. */
@@ -126,6 +175,7 @@ export function greetingRequestOf(source: MessageSource): GreetingRequest | null
   return {
     occasion: source.occasion,
     mentionsPerson: person !== null,
+    ...(source.date && { date: dateForAi(source.date) }),
     // Só o primeiro nome (concordância de gênero); o nome completo fica no servidor.
     ...(person && {
       person: {

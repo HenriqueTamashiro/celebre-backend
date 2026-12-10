@@ -1,6 +1,7 @@
 import {
   customTextForDisplay,
   customTextToMarkers,
+  dateForAi,
   fillPlaceholders,
   greetingRequestOf,
   previewText,
@@ -170,5 +171,50 @@ describe('pedido à IA: dados da pessoa', () => {
       tenure: '6 anos',
     });
     expect(JSON.stringify(request)).not.toContain('Monteiro');
+  });
+});
+
+describe('data e época para a IA (hemisfério sul)', () => {
+  it.each([
+    [
+      { year: 2026, month: 12, day: 10 },
+      '10 de dezembro (no Brasil: primavera; época de Natal e fim de ano)',
+    ],
+    [
+      { year: 2026, month: 12, day: 25 },
+      '25 de dezembro (no Brasil: verão; época de Natal e fim de ano)',
+    ],
+    [
+      { year: 2026, month: 6, day: 15 },
+      '15 de junho (no Brasil: outono; época de festas juninas)',
+    ],
+    [
+      { year: 2026, month: 7, day: 10 },
+      '10 de julho (no Brasil: inverno; época de férias de julho)',
+    ],
+    [{ year: 2026, month: 10, day: 3 }, '3 de outubro (no Brasil: primavera)'],
+    [{ year: 2026, month: 3, day: 25 }, '25 de março (no Brasil: outono)'],
+  ])('%o → %s', (date, expected) => {
+    expect(dateForAi(date)).toBe(expected);
+  });
+
+  it('o pedido leva a data quando a ocorrência tem dia', () => {
+    const request = greetingRequestOf({
+      baseText: 'Parabéns, {Nome}!',
+      useAi: true,
+      aiInstructions: null,
+      aiPrompt: null,
+      mentions: [],
+      imageFile: null,
+      values: { Nome: 'Marcelo Bacchi' },
+      person: { name: 'Marcelo Bacchi', aadObjectId: null },
+      occasion: 'aniversário de uma pessoa do time',
+      requiredText: null,
+      style: { length: 'LONG', tones: [] },
+      date: { year: 2026, month: 12, day: 10 },
+    });
+    expect(request?.date).toBe(
+      '10 de dezembro (no Brasil: primavera; época de Natal e fim de ano)',
+    );
   });
 });
