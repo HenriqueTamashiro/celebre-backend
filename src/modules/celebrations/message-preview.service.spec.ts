@@ -1,10 +1,18 @@
-import type { AiGreetingWriter } from '../greetings/ai-greeting-writer.service';
+import {
+  greetingPromptPreview,
+  type AiGreetingWriter,
+} from '../greetings/ai-greeting-writer.service';
+import type { GreetingRequest } from '../greetings/greeting-writer';
 import type { MessageSource } from './domain/message';
 import type { AiPreviewDto } from './dto/celebration-template.dto';
 import { MessagePreviewService } from './message-preview.service';
 
 describe('MessagePreviewService — prévia do prompt', () => {
-  const service = new MessagePreviewService({} as AiGreetingWriter);
+  const promptPreview = (_organizationId: string, request: GreetingRequest) =>
+    Promise.resolve(greetingPromptPreview(request, 'Solo'));
+  const service = new MessagePreviewService({
+    promptPreview,
+  } as unknown as AiGreetingWriter);
 
   const birthday: AiPreviewDto = {
     name: 'Aniversário',
@@ -13,37 +21,63 @@ describe('MessagePreviewService — prévia do prompt', () => {
     aiInstructions: 'Cite o hobby: {Hobby}',
     aiLength: 'SHORT',
     aiTones: [],
-    values: { Nome: 'Victor Almeida', PrimeiroNome: 'Victor', Hobby: 'fotografia' },
+    values: {
+      Nome: 'Victor Almeida',
+      PrimeiroNome: 'Victor',
+      Hobby: 'fotografia',
+      Cargo: 'Tech Lead',
+    },
     years: null,
   };
 
-  it('troca o nome pelos marcadores: o nome nunca vai para a IA', () => {
-    const { prompt, system } = service.celebrationPrompt(birthday);
+  it('troca o nome pelos marcadores: o nome completo nunca vai para a IA', async () => {
+    const { prompt, system } = await service.celebrationPrompt('org-1', birthday);
 
     expect(prompt).toContain(
       '<texto_base>🎂 Hoje é aniversário de {pessoa}! Parabéns, {primeiro_nome}!</texto_base>',
     );
     expect(prompt).toContain('<orientacoes>Cite o hobby: fotografia</orientacoes>');
-    expect(`${prompt}${system}`).not.toContain('Victor');
+    expect(`${prompt}${system}`).not.toContain('Almeida');
   });
 
-  it('mostra os tons padrão como opções sorteadas', () => {
-    const { prompt } = service.celebrationPrompt(birthday);
+  it('a IA recebe só o primeiro nome e o cargo, na linha <pessoa>', async () => {
+    const { prompt } = await service.celebrationPrompt('org-1', birthday);
+    expect(prompt).toContain('<pessoa>primeiro nome: Victor; cargo: Tech Lead</pessoa>');
+  });
+
+  it('anos de empresa: o tempo de casa entra em <pessoa>', async () => {
+    const { prompt } = await service.celebrationPrompt('org-1', {
+      ...birthday,
+      years: 6,
+    });
+    expect(prompt).toContain('tempo de casa: 6 anos</pessoa>');
+  });
+
+  it('as regras citam a empresa', async () => {
+    const { system } = await service.celebrationPrompt('org-1', birthday);
+    expect(system).toContain('da empresa Solo');
+  });
+
+  it('mostra os tons padrão como opções sorteadas', async () => {
+    const { prompt } = await service.celebrationPrompt('org-1', birthday);
     expect(prompt).toMatch(/^Tom: um destes, sorteado a cada publicação: caloroso, /m);
   });
 
-  it('com um tom só, mostra o próprio tom', () => {
-    const { prompt } = service.celebrationPrompt({ ...birthday, aiTones: ['caloroso'] });
+  it('com um tom só, mostra o próprio tom', async () => {
+    const { prompt } = await service.celebrationPrompt('org-1', {
+      ...birthday,
+      aiTones: ['caloroso'],
+    });
     expect(prompt).toMatch(/^Tom: caloroso$/m);
   });
 
-  it('as regras (system) seguem o tamanho escolhido', () => {
-    const { system } = service.celebrationPrompt(birthday);
+  it('as regras (system) seguem o tamanho escolhido', async () => {
+    const { system } = await service.celebrationPrompt('org-1', birthday);
     expect(system).toContain('uma única frase, de até 200 caracteres');
   });
 
-  it('anúncio: sem pessoa e com o texto obrigatório dos anos', () => {
-    const { prompt } = service.noticePrompt({
+  it('anúncio: sem pessoa e com o texto obrigatório dos anos', async () => {
+    const { prompt } = await service.noticePrompt('org-1', {
       ...birthday,
       name: 'Aniversário da empresa',
       baseText: 'Hoje a {Título} completa {Anos}!',
@@ -54,6 +88,7 @@ describe('MessagePreviewService — prévia do prompt', () => {
     expect(prompt).toContain('<ocasiao>10 anos de Aniversário da empresa</ocasiao>');
     expect(prompt).toContain('Texto obrigatório: 10 anos');
     expect(prompt).not.toContain('{pessoa}');
+    expect(prompt).not.toContain('<pessoa>');
   });
 });
 
@@ -87,7 +122,7 @@ describe('MessagePreviewService — exemplo de um item da Agenda', () => {
       model: 'gpt-4.1',
       text: 'Feliz aniversário, Victor Almeida! 🎉',
     });
-    expect(JSON.stringify(preview.mock.calls)).not.toContain('Victor');
+    expect(JSON.stringify(preview.mock.calls)).not.toContain('Almeida');
   });
 
   it('item com a IA desligada: não chama a IA', async () => {

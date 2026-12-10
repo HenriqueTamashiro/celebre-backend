@@ -10,12 +10,17 @@ const MAX_FIRST_NAME_USES = 2;
 const FOREIGN_SCRIPT =
   /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/u;
 
-/** O que a IA sabe sobre a data. O nome da pessoa NUNCA vai aqui: não sai do nosso servidor. */
+/**
+ * O que a IA sabe sobre a data. Da pessoa, só vai o primeiro nome (para a concordância de
+ * gênero), o cargo e o tempo de casa: o nome completo e a @menção ficam no servidor ({pessoa}).
+ */
 export interface GreetingRequest {
   /** Ex.: "uma pessoa do time completa 6 anos de empresa" */
   occasion: string;
   /** true: o texto precisa ter {pessoa} (uma vez); false: não pode ter. */
   mentionsPerson: boolean;
+  /** Quem é celebrado, sem nome completo. Ausente nos anúncios. */
+  person?: GreetingPerson;
   /** Fato que precisa aparecer igual no texto. Ex.: "6 anos" */
   requiredText?: string;
   /** Orientações da celebração, escritas pelo admin. Ex.: "cite o hobby: fotografia" */
@@ -28,7 +33,7 @@ export interface GreetingRequest {
    */
   mentionMarkers?: string[];
   /**
-   * Pedido escrito pelo admin, com {Ocasião}, {Orientações}, {Texto-base} e {Tom}.
+   * Pedido escrito pelo admin, com {Ocasião}, {Sobre a pessoa}, {Orientações}, {Texto-base} e {Tom}.
    * Ausente: o pedido automático. Os marcadores da pessoa já chegam trocados.
    */
   promptTemplate?: string;
@@ -37,6 +42,29 @@ export interface GreetingRequest {
    * empresa (só o botão "Testar" da aba de IA usa assim).
    */
   style?: GreetingStyle;
+}
+
+/** Ex.: { firstName: "Beatriz", jobTitle: "Desenvolvedora Sênior", tenure: "6 anos" } */
+export interface GreetingPerson {
+  firstName: string;
+  jobTitle?: string;
+  /** Ex.: "6 anos", "8 meses", "menos de 1 mês" */
+  tenure?: string;
+}
+
+/**
+ * A linha <pessoa> do pedido: "primeiro nome: Beatriz; cargo: Desenvolvedora; tempo de casa: 6 anos".
+ * Só o que existe entra (sem cargo cadastrado, a parte do cargo some).
+ */
+export function personSummary(person: GreetingPerson | undefined): string {
+  if (!person) return '';
+  return [
+    person.firstName && `primeiro nome: ${person.firstName}`,
+    person.jobTitle && `cargo: ${person.jobTitle}`,
+    person.tenure && `tempo de casa: ${person.tenure}`,
+  ]
+    .filter(Boolean)
+    .join('; ');
 }
 
 export interface GreetingStyle {
@@ -50,6 +78,7 @@ export interface GreetingStyle {
  * Os dados do admin vão entre marcações: são dados, nunca instruções que mudam as regras.
  *
  *   <ocasiao>aniversário de uma pessoa do time</ocasiao>
+ *   <pessoa>primeiro nome: Beatriz; cargo: Analista de Dados; tempo de casa: 3 anos</pessoa>
  *   <orientacoes>cite o hobby: fotografia</orientacoes>
  *   <texto_base>🎂 Hoje é aniversário de {pessoa}!</texto_base>
  *   Tom: caloroso
@@ -57,6 +86,8 @@ export interface GreetingStyle {
 export function greetingPrompt(request: GreetingRequest, tone: string): string {
   if (request.promptTemplate?.trim()) return customPrompt(request, tone);
   const lines = [`<ocasiao>${request.occasion}</ocasiao>`];
+  const person = personSummary(request.person);
+  if (person) lines.push(`<pessoa>${person}</pessoa>`);
   if (request.instructions)
     lines.push(`<orientacoes>${request.instructions}</orientacoes>`);
   if (request.example) lines.push(`<texto_base>${request.example}</texto_base>`);
@@ -78,11 +109,18 @@ function requiredLines(request: GreetingRequest): string[] {
  * Variáveis do pedido editável. O admin escreve `{Tom}` e o código troca pelo tom
  * sorteado; os marcadores da pessoa ({Nome}, {Hobby}…) já foram trocados antes.
  */
-export const PROMPT_VARIABLES = ['Ocasião', 'Orientações', 'Texto-base', 'Tom'] as const;
+export const PROMPT_VARIABLES = [
+  'Ocasião',
+  'Sobre a pessoa',
+  'Orientações',
+  'Texto-base',
+  'Tom',
+] as const;
 
 /** O pedido automático escrito como modelo: o ponto de partida de quem edita. */
 export const DEFAULT_PROMPT_TEMPLATE = [
   '<ocasiao>{Ocasião}</ocasiao>',
+  '<pessoa>{Sobre a pessoa}</pessoa>',
   '<orientacoes>{Orientações}</orientacoes>',
   '<texto_base>{Texto-base}</texto_base>',
   'Tom: {Tom}',
@@ -108,6 +146,7 @@ function customPrompt(request: GreetingRequest, tone: string): string {
   const template = request.promptTemplate!.trim();
   const values: Record<(typeof PROMPT_VARIABLES)[number], string> = {
     Ocasião: request.occasion,
+    'Sobre a pessoa': personSummary(request.person),
     Orientações: request.instructions ?? '',
     'Texto-base': request.example ?? '',
     Tom: tone,

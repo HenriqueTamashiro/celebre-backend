@@ -35,6 +35,8 @@ export interface AiRuntimeConfig {
   apiKey: string | null;
   /** Só no Azure: origem do recurso (https://<recurso>.openai.azure.com). */
   endpoint: string | null;
+  /** Nome da empresa, citado nas regras da IA ("canal do Teams da empresa Solo"). */
+  organizationName: string | null;
 }
 
 /** De onde vem a chave em uso. O painel tem prioridade sobre o .env. */
@@ -249,7 +251,13 @@ export class AiSettingsService {
 
   /** Lido a cada anúncio: uma mudança no painel vale na hora, sem reiniciar o servidor. */
   async runtime(organizationId: string): Promise<AiRuntimeConfig> {
-    const { row, keys, provider } = await this.load(organizationId);
+    const [{ row, keys, provider }, organization] = await Promise.all([
+      this.load(organizationId),
+      this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      }),
+    ]);
     const { apiKey, endpoint } = this.resolveKey(provider, keys);
     return {
       enabled: row?.enabled ?? true,
@@ -260,6 +268,7 @@ export class AiSettingsService {
       tones: row?.tones.length ? row.tones : DEFAULT_TONES,
       apiKey,
       endpoint,
+      organizationName: organization?.name.trim() || null,
     };
   }
 

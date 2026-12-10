@@ -61,8 +61,8 @@ export class CelebrationsController {
   /** O que a IA receberia com o formulário atual. Não chama a IA: sem custo, sem limite. */
   @Post('ai-prompt')
   @HttpCode(200)
-  aiPrompt(@Body() dto: AiPreviewDto) {
-    return this.preview.celebrationPrompt(dto);
+  aiPrompt(@CurrentOrganizationId() organizationId: string, @Body() dto: AiPreviewDto) {
+    return this.preview.celebrationPrompt(organizationId, dto);
   }
 
   @Get(':id')
@@ -124,8 +124,8 @@ export class NoticesController {
 
   @Post('ai-prompt')
   @HttpCode(200)
-  aiPrompt(@Body() dto: AiPreviewDto) {
-    return this.preview.noticePrompt(dto);
+  aiPrompt(@CurrentOrganizationId() organizationId: string, @Body() dto: AiPreviewDto) {
+    return this.preview.noticePrompt(organizationId, dto);
   }
 
   @Post()

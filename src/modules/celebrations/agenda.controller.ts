@@ -237,6 +237,7 @@ export class AgendaController {
         today,
         channels,
         aiActive,
+        company: ai.organizationName,
         posted: posted.get(postedKeyOf(occurrence)) ?? null,
       }),
     );
@@ -249,6 +250,7 @@ function toAgendaItem(
     today: PlainDate;
     channels: AnnouncementChannel[];
     aiActive: boolean;
+    company: string | null;
     posted: PostedInfo | null;
   },
 ): AgendaItem {
@@ -271,7 +273,7 @@ function toAgendaItem(
     channelLabel: channel ? channelDisplayName(channel) : ALL_CHANNELS,
     years: occurrence.years,
     message: previewText(occurrence.message.baseText, occurrence.message),
-    aiPrompt: request ? greetingPromptPreview(request).prompt : null,
+    aiPrompt: request ? greetingPromptPreview(request, context.company).prompt : null,
     customMessage: occurrence.customText
       ? customTextForDisplay(occurrence.customText, occurrence.message)
       : null,

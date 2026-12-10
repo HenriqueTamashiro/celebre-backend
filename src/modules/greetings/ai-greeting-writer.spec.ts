@@ -30,6 +30,7 @@ describe('AiGreetingWriter', () => {
       tones: ['caloroso'],
       apiKey: 'chave',
       endpoint: null,
+      organizationName: 'Solo',
       ...overrides,
     };
     runtime = jest.fn().mockResolvedValue(config);
@@ -86,6 +87,15 @@ describe('AiGreetingWriter', () => {
     expect(system.indexOf('Responda só com a mensagem')).toBeLessThan(
       system.indexOf('<preferencias>'),
     );
+  });
+
+  it('as regras citam a empresa pelo nome', async () => {
+    create.mockResolvedValue(reply('Parabéns, {pessoa}!'));
+
+    await writerWith().write(ORG_SOLO, request);
+
+    const [[{ system }]] = create.mock.calls as [[{ system: string }]];
+    expect(system).toContain('canal do Microsoft Teams da empresa Solo');
   });
 
   it.each([

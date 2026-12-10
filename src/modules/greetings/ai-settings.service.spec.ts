@@ -27,6 +27,9 @@ describe('AiSettingsService', () => {
     const config = configWith({ CREDENTIALS_ENCRYPTION_KEY: ENCRYPTION_KEY, ...env });
     return new AiSettingsService(
       {
+        organization: {
+          findUnique: jest.fn(() => Promise.resolve({ name: 'Solo' })),
+        },
         aiSettings: {
           findUnique: jest.fn(({ where }: { where: { organizationId: string } }) =>
             Promise.resolve(rows.get(where.organizationId) ?? null),

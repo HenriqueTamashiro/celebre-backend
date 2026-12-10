@@ -7,6 +7,8 @@ import {
   type GreetingRequest,
   type GreetingStyle,
 } from '../../greetings/greeting-writer';
+import type { PlainDate } from '../../../shared/time/plain-date';
+import { firstNameOf } from '../../employees/domain/employee-fields';
 import { withoutFormatting } from './formatting';
 import {
   MENTION_MARKER,
@@ -20,6 +22,24 @@ import {
 /** 1 → "1 ano", 6 → "6 anos" */
 export function yearsLabel(years: number): string {
   return years === 1 ? '1 ano' : `${years} anos`;
+}
+
+/**
+ * Tempo de casa em `on`, contado em meses completos.
+ *   admissão 10/02/2020, em 10/02/2026 → "6 anos"
+ *   admissão 10/02/2026, em 15/10/2026 → "8 meses"
+ *   admissão 10/02/2026, em 10/02/2026 → "menos de 1 mês"
+ * Admissão depois de `on` → null (ainda não há tempo de casa).
+ */
+export function tenureLabel(hireDate: PlainDate, on: PlainDate): string | null {
+  const months =
+    (on.year - hireDate.year) * 12 +
+    (on.month - hireDate.month) -
+    (on.day < hireDate.day ? 1 : 0);
+  if (months < 0) return null;
+  if (months >= 12) return yearsLabel(Math.floor(months / 12));
+  if (months === 0) return 'menos de 1 mês';
+  return months === 1 ? '1 mês' : `${months} meses`;
 }
 
 /** "{Nome}", "{Data de Nascimento}"… — o nome entre chaves, sem chaves dentro. */
@@ -47,8 +67,17 @@ export interface MessageSource {
   aiPrompt: string | null;
   /** Valores dos marcadores ({Nome}, {Anos}, {Hobby}…). */
   values: Record<string, string>;
-  /** Quem é celebrado. null nos anúncios. */
-  person: { name: string; aadObjectId: string | null } | null;
+  /**
+   * Quem é celebrado. null nos anúncios. Para a IA vão só o primeiro nome, o cargo e o
+   * tempo de casa; o que estiver ausente, a IA só não comenta.
+   */
+  person: {
+    name: string;
+    aadObjectId: string | null;
+    jobTitle?: string | null;
+    /** Ex.: "6 anos", "8 meses" */
+    tenure?: string | null;
+  } | null;
   /** O que a IA sabe da ocasião. Ex.: "uma pessoa do time completa 6 anos de empresa" */
   occasion: string;
   /** Fato que precisa aparecer igual no texto da IA. Ex.: "6 anos" */
@@ -72,7 +101,7 @@ export function styleOf(row: { aiLength: string; aiTones: string[] }): GreetingS
 
 /**
  * O texto com {pessoa}, {primeiro_nome} e {marcado1}… no lugar dos nomes: é assim que ele
- * vai para a IA (nome nenhum sai do servidor) e é assim que o card coloca as @menções.
+ * vai para a IA (o nome completo não sai do servidor) e é assim que o card coloca as @menções.
  */
 export function withPersonMarkers(text: string, source: MessageSource): string {
   // As marcações primeiro: "{@Diego}" não pode ser confundido com um {Marcador}.
@@ -93,9 +122,18 @@ export function greetingRequestOf(source: MessageSource): GreetingRequest | null
   const example = withoutFormatting(withPersonMarkers(source.baseText, source));
   // Quem foi marcado no texto-base precisa continuar marcado no texto da IA.
   const mentionMarkers = [...new Set(example.match(MENTION_MARKER) ?? [])];
+  const person = source.person;
   return {
     occasion: source.occasion,
-    mentionsPerson: source.person !== null,
+    mentionsPerson: person !== null,
+    // Só o primeiro nome (concordância de gênero); o nome completo fica no servidor.
+    ...(person && {
+      person: {
+        firstName: firstNameOf(person.name),
+        ...(person.jobTitle?.trim() && { jobTitle: person.jobTitle.trim() }),
+        ...(person.tenure && { tenure: person.tenure }),
+      },
+    }),
     ...(source.requiredText && { requiredText: source.requiredText }),
     ...(source.aiInstructions && {
       instructions: withPersonMarkers(source.aiInstructions, source),

@@ -2,13 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { firstNameOf } from '../employees/domain/employee-fields';
 import {
   AiGreetingWriter,
-  greetingPromptPreview,
   type GreetingPromptPreview,
   type GreetingTestResult,
 } from '../greetings/ai-greeting-writer.service';
 import { FIRST_NAME_PLACEHOLDER, PERSON_PLACEHOLDER } from '../greetings/greeting-writer';
 import { noticeMessage, templateMessage } from './celebration-agenda.service';
-import { greetingRequestOf, type MessageSource } from './domain/message';
+import { greetingRequestOf, yearsLabel, type MessageSource } from './domain/message';
 import { markersToNames } from './domain/mentions';
 import type { AiPreviewDto } from './dto/celebration-template.dto';
 
@@ -21,7 +20,7 @@ const MAX_VALUE_LENGTH = 300;
  * Botão "Gerar exemplo com IA" do formulário de celebração/anúncio: escreve uma mensagem
  * com o estilo que está na tela (tamanho, tons, orientações), sem salvar nem publicar.
  *
- * Mesmas regras do anúncio de verdade: o nome não vai para a IA ({pessoa}), e o texto
+ * Mesmas regras do anúncio de verdade: o nome completo não vai para a IA ({pessoa}), e o texto
  * passa pelas mesmas verificações. Cada exemplo é uma chamada paga (o controller limita).
  */
 @Injectable()
@@ -38,14 +37,27 @@ export class MessagePreviewService {
 
   /**
    * "O que a IA recebe" no formulário: regras + pedido, sem chamar a IA (grátis).
-   * O nome já sai como {pessoa}: é exatamente o que seria enviado.
+   * O nome já sai como {pessoa} (só o primeiro nome vai, em <pessoa>): é exatamente o que
+   * seria enviado.
    */
-  celebrationPrompt(dto: AiPreviewDto): GreetingPromptPreview {
-    return greetingPromptPreview(greetingRequestOf(celebrationSource(dto))!);
+  celebrationPrompt(
+    organizationId: string,
+    dto: AiPreviewDto,
+  ): Promise<GreetingPromptPreview> {
+    return this.writer.promptPreview(
+      organizationId,
+      greetingRequestOf(celebrationSource(dto))!,
+    );
   }
 
-  noticePrompt(dto: AiPreviewDto): GreetingPromptPreview {
-    return greetingPromptPreview(greetingRequestOf(noticeSource(dto))!);
+  noticePrompt(
+    organizationId: string,
+    dto: AiPreviewDto,
+  ): Promise<GreetingPromptPreview> {
+    return this.writer.promptPreview(
+      organizationId,
+      greetingRequestOf(noticeSource(dto))!,
+    );
   }
 
   /**
@@ -87,7 +99,12 @@ function celebrationSource(dto: AiPreviewDto): MessageSource {
   return templateMessage(
     { ...styleFields(dto), preset: dto.preset ?? null, name: dto.name },
     values,
-    { name, aadObjectId: null },
+    {
+      name,
+      aadObjectId: null,
+      jobTitle: values.Cargo || null,
+      tenure: dto.years ? yearsLabel(dto.years) : null,
+    },
     dto.years ?? null,
   );
 }

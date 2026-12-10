@@ -30,6 +30,7 @@ import {
 import {
   fillPlaceholders,
   styleOf,
+  tenureLabel,
   yearsLabel,
   type MessageSource,
 } from './domain/message';
@@ -234,10 +235,21 @@ function ofTemplate(
     message: templateMessage(
       template,
       values,
-      { name: employee.name, aadObjectId: employee.aadObjectId },
+      {
+        name: employee.name,
+        aadObjectId: employee.aadObjectId,
+        jobTitle: employee.jobTitle,
+        tenure: tenureOf(employee, hit.date),
+      },
       years,
     ),
   };
+}
+
+/** Tempo de casa no dia da celebração; null sem Admissão completa (com ano). */
+function tenureOf(employee: Employee, on: PlainDate): string | null {
+  const hireDate = CelebrationDate.fromStorage(employee.hireDate)?.toPlainDate();
+  return hireDate ? tenureLabel(hireDate, on) : null;
 }
 
 /** As partes de uma celebração que decidem a mensagem (também vale para um formulário não salvo). */
