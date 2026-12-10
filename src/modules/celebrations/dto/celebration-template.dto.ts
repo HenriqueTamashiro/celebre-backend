@@ -226,4 +226,6 @@ export class AiPreviewDto extends MessageStyleDto {
   /** Valores dos marcadores. Vêm do cliente: o controller limita tamanho e quantidade. */
   @IsObject() values: Record<string, string>;
   @IsOptional() @IsInt() @Min(0) @Max(200) years?: number | null;
+  /** Dia do exemplo ("2026-12-10"): a IA precisa dele para acertar a época do ano. */
+  @IsOptional() @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) date?: string | null;
 }

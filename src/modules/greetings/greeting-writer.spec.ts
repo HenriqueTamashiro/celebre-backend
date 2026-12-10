@@ -3,6 +3,8 @@ import {
   isUsableGreeting,
   normalizeGreeting,
   PERSON_PLACEHOLDER,
+  greetingProblem,
+  restorePersonMarker,
 } from './greeting-writer';
 
 describe('isUsableGreeting', () => {
@@ -81,5 +83,82 @@ describe('isUsableGreeting', () => {
 
   it('normaliza espaços e linhas vazias', () => {
     expect(normalizeGreeting('  Oi!  \n\n  Tudo bem? ')).toBe('Oi!\nTudo bem?');
+  });
+});
+
+describe('restorePersonMarker: a IA escreveu o nome em vez de {pessoa}', () => {
+  const request = {
+    occasion: 'aniversário de uma pessoa do time',
+    mentionsPerson: true,
+    person: { firstName: 'Marcelo' },
+  };
+
+  it('o primeiro nome por extenso vira {pessoa}, e os seguintes {primeiro_nome}', () => {
+    expect(restorePersonMarker('Parabéns, Marcelo! Bora, Marcelo!', request)).toBe(
+      'Parabéns, {pessoa}! Bora, {primeiro_nome}!',
+    );
+  });
+
+  it('só {primeiro_nome}: o primeiro vira {pessoa}', () => {
+    expect(restorePersonMarker('Feliz dia, {primeiro_nome}! 🎉', request)).toBe(
+      'Feliz dia, {pessoa}! 🎉',
+    );
+  });
+
+  it('com {pessoa} já certo, o nome por extenso vira {primeiro_nome}', () => {
+    expect(restorePersonMarker('Hoje é de {pessoa}! Valeu, Marcelo!', request)).toBe(
+      'Hoje é de {pessoa}! Valeu, {primeiro_nome}!',
+    );
+  });
+
+  it('não troca parte de outra palavra', () => {
+    expect(restorePersonMarker('{pessoa} e Marcelinho', request)).toBe(
+      '{pessoa} e Marcelinho',
+    );
+  });
+
+  it('data sem pessoa: não mexe no texto', () => {
+    expect(
+      restorePersonMarker('Feliz dia, Marcelo!', { ...request, mentionsPerson: false }),
+    ).toBe('Feliz dia, Marcelo!');
+  });
+});
+
+describe('greetingProblem: época e anos inventados', () => {
+  const december = {
+    occasion: 'aniversário de uma pessoa do time',
+    mentionsPerson: true,
+    date: '10 de dezembro (no Brasil: primavera; época de Natal e fim de ano)',
+    person: { firstName: 'Marcelo', tenure: '3 anos' },
+  };
+
+  it('recusa inverno em dezembro', () => {
+    expect(
+      greetingProblem('Parabéns, {pessoa}! Nesse inverno geladinho 🎉', december),
+    ).toMatch(/citou "inverno", que não combina/);
+  });
+
+  it('aceita a época que a data informa', () => {
+    expect(
+      greetingProblem('Parabéns, {pessoa}! Bom Natal e boa primavera!', december),
+    ).toBeNull();
+  });
+
+  it('sem data, recusa qualquer estação', () => {
+    expect(
+      greetingProblem('Parabéns, {pessoa}! Feliz verão!', {
+        ...december,
+        date: undefined,
+      }),
+    ).toMatch(/sem saber a data/);
+  });
+
+  it('recusa idade inventada, aceita o tempo de casa recebido', () => {
+    expect(greetingProblem('Parabéns, {pessoa}, pelos 39 anos!', december)).toMatch(
+      /inventou um número de anos \("39 anos"\)/,
+    );
+    expect(
+      greetingProblem('Parabéns, {pessoa}! Já são 3 anos com a gente!', december),
+    ).toBeNull();
   });
 });

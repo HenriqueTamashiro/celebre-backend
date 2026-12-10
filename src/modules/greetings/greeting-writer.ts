@@ -225,6 +225,75 @@ export interface GreetingWriter {
 
 export const GREETING_WRITER = Symbol('GREETING_WRITER');
 
+/** "39 anos", "1 ano": a IA só pode citar anos que recebeu (texto obrigatório ou tempo de casa). */
+const YEARS_COUNT = /(?<![\p{L}\p{N}])(\d+)\s+anos?(?![\p{L}])/giu;
+
+/**
+ * A IA não sabe a idade (nunca é enviada) nem outro número de anos além dos que recebeu.
+ * Orientações como "sempre com a idade" a fazem inventar ("39 anos"): a frase é recusada.
+ */
+function inventedYears(text: string, request: GreetingRequest): string | null {
+  const allowed = [request.requiredText, request.person?.tenure]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => value.toLowerCase());
+  for (const [whole] of text.matchAll(YEARS_COUNT)) {
+    const normalized = whole.toLowerCase().replace(/\s+/g, ' ');
+    if (!allowed.includes(normalized)) return `inventou um número de anos ("${whole}")`;
+  }
+  return null;
+}
+
+/** Palavras de época que precisam bater com a <data> (que traz a estação no Brasil). */
+const SEASON_WORDS: Array<[RegExp, string]> = [
+  [/\binvern\p{L}*/iu, 'inverno'],
+  [/\bver[aã]o\b/iu, 'verão'],
+  [/\boutono\b/iu, 'outono'],
+  [/\bprimaver\p{L}*/iu, 'primavera'],
+  [/\bjunin\p{L}*/iu, 'junin'],
+  [/\bnatal\p{L}*/iu, 'natal'],
+];
+
+/**
+ * Estação ou festa da época só vale se a <data> fala dela: "inverno" em 10/12 é erro
+ * (no Brasil é primavera, perto do verão), e sem data nenhuma a IA não sabe a época.
+ */
+function wrongSeason(text: string, request: GreetingRequest): string | null {
+  const date = request.date?.toLowerCase() ?? '';
+  for (const [pattern, word] of SEASON_WORDS) {
+    const found = pattern.exec(text);
+    if (found && !date.includes(word)) {
+      return request.date
+        ? `citou "${found[0]}", que não combina com a data (${request.date})`
+        : `citou "${found[0]}" sem saber a data`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Conserta o erro mais comum desde que a IA recebe o primeiro nome: escrever "Marcelo" (ou
+ * {primeiro_nome}) e esquecer {pessoa}. Sem {pessoa} não há @menção, e a frase seria recusada.
+ *
+ *   "Parabéns, Marcelo! Bora, Marcelo!"        → "Parabéns, {pessoa}! Bora, {primeiro_nome}!"
+ *   "Feliz dia, {primeiro_nome}! 🎉"            → "Feliz dia, {pessoa}! 🎉"
+ *
+ * O nome escrito por extenso vira {primeiro_nome}: o card mostra o mesmo nome, então o texto
+ * publicado não muda. A conferência (greetingProblem) continua valendo depois disto.
+ */
+export function restorePersonMarker(text: string, request: GreetingRequest): string {
+  const firstName = request.person?.firstName.trim();
+  if (!request.mentionsPerson) return text;
+  if (firstName) {
+    const literal = new RegExp(
+      `(?<![\\p{L}\\p{N}{])${firstName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}}])`,
+      'gu',
+    );
+    text = text.replace(literal, FIRST_NAME_PLACEHOLDER);
+  }
+  if (text.includes(PERSON_PLACEHOLDER)) return text;
+  return text.replace(FIRST_NAME_PLACEHOLDER, PERSON_PLACEHOLDER);
+}
+
 /** Tira espaços nas pontas de cada linha e linhas vazias: "a\n\n  b " → "a\nb". */
 export function normalizeGreeting(text: string): string {
   return text
@@ -275,6 +344,11 @@ export function greetingProblem(
     (marker) => !markers.includes(marker),
   );
   if (invented) return `inventou a marcação ${invented}`;
+
+  const yearsProblem = inventedYears(text, request);
+  if (yearsProblem) return yearsProblem;
+  const seasonProblem = wrongSeason(text, request);
+  if (seasonProblem) return seasonProblem;
 
   const mentions = text.split(PERSON_PLACEHOLDER).length - 1;
   const firstNames = text.split(FIRST_NAME_PLACEHOLDER).length - 1;

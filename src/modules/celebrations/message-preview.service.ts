@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { parseIsoDate } from '../../shared/time/plain-date';
 import { firstNameOf } from '../employees/domain/employee-fields';
 import {
   AiGreetingWriter,
@@ -96,7 +97,7 @@ function celebrationSource(dto: AiPreviewDto): MessageSource {
   const name = values.Nome?.trim() || SAMPLE_NAME;
   values.Nome = name;
   values.PrimeiroNome ||= firstNameOf(name);
-  return templateMessage(
+  const message = templateMessage(
     { ...styleFields(dto), preset: dto.preset ?? null, name: dto.name },
     values,
     {
@@ -107,15 +108,22 @@ function celebrationSource(dto: AiPreviewDto): MessageSource {
     },
     dto.years ?? null,
   );
+  return { ...message, date: dateOf(dto) };
 }
 
 function noticeSource(dto: AiPreviewDto): MessageSource {
   const values = { ...cleanValues(dto.values), Título: dto.name };
-  return noticeMessage(
+  const message = noticeMessage(
     { ...styleFields(dto), title: dto.name },
     values,
     dto.years ?? null,
   );
+  return { ...message, date: dateOf(dto) };
+}
+
+/** O dia do exemplo, para a IA acertar a época. Ausente: a IA não fala de época. */
+function dateOf(dto: AiPreviewDto) {
+  return dto.date ? parseIsoDate(dto.date) : null;
 }
 
 function styleFields(dto: AiPreviewDto) {
